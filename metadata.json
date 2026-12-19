@@ -1,0 +1,6 @@
+{
+  "name": "KaitoFin",
+  "description": "Your Money, Clearly Managed — aplikasi keuangan pribadi dan bisnis mobile-first dengan pencatatan cepat, AI scan struk, input bahasa alami, dan laporan jernih.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
