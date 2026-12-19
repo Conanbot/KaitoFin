@@ -32,9 +32,9 @@ import {
   TrendingUp,
   Users,
   Wallet,
-  Waves,
   X,
 } from 'lucide-react';
+import { KaitoFinLogo } from './KaitoFinLogo';
 import { useKaitoFin, type AppView } from './KaitoFinProvider';
 import type { PeriodPreset } from '@/lib/types';
 
@@ -191,15 +191,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => switchWorkspace('personal')}
-            className="flex items-center gap-2.5 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F8A8A] rounded-xl p-1"
+            className="flex items-center overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F8A8A] rounded-xl p-1"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1F8A8A] text-white shadow-sm">
-              <Waves className="h-5 w-5" />
-            </span>
-            {!sidebarCollapsed && (
-              <span className="font-display text-xl font-extrabold tracking-tight text-[#2A231D] dark:text-[#F5EFE6] whitespace-nowrap">
-                KaitoFin
-              </span>
+            {sidebarCollapsed ? (
+              <KaitoFinLogo variant="mark" className="h-8 w-8 shrink-0" />
+            ) : (
+              <KaitoFinLogo variant="full" className="h-8 w-auto" />
             )}
           </button>
           <button
@@ -465,7 +462,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : 'bg-[#FFFAF0] text-[#2A231D] border border-[#DFD2BE] dark:bg-[#2A2520] dark:text-[#F5EFE6] dark:border-[#3E362E]'
             }`}
           >
-            <Waves className={`h-3.5 w-3.5 shrink-0 ${isBusinessView ? 'text-white' : 'text-[#1F8A8A]'}`} />
+            <span className={isBusinessView ? 'flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white p-0.5' : 'flex h-4 w-4 shrink-0 items-center justify-center'}>
+              <KaitoFinLogo variant="mark" className="h-full w-full" />
+            </span>
             <span>{isBusinessView ? 'Bisnis' : 'Personal'}</span>
           </button>
 
@@ -609,14 +608,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="flex h-full w-[82%] max-w-xs flex-col bg-[#FFFAF0] p-5 shadow-2xl dark:bg-[#2A2520]"
           >
             <div className="flex items-center justify-between pb-4 border-b border-[#EDE1CE] dark:border-[#3A322A]">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1F8A8A] text-white">
-                  <Waves className="h-4 w-4" />
-                </span>
-                <span className="font-display text-lg font-extrabold text-[#2A231D] dark:text-[#F5EFE6]">
-                  KaitoFin
-                </span>
-              </div>
+              <KaitoFinLogo variant="full" className="h-7 w-auto" />
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}

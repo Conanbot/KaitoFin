@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
-import { MessageCircle, Waves } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
+import { KaitoFinLogo } from './KaitoFinLogo';
 import {
   ADMIN_EMAIL_DEFAULT,
   ADMIN_WHATSAPP_DEFAULT,
@@ -39,14 +40,9 @@ export function PublicPageShell({
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link
             href="/"
-            className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#177373]"
+            className="flex items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#177373]"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#177373] text-white shadow-sm">
-              <Waves className="h-5 w-5" />
-            </span>
-            <span className="font-display text-lg font-extrabold tracking-tight text-[#2A231D] dark:text-[#F5EFE6]">
-              KaitoFin
-            </span>
+            <KaitoFinLogo variant="full" className="h-8 w-auto" />
           </Link>
 
           <nav aria-label="Navigasi publik" className="hidden items-center gap-6 md:flex">
@@ -102,14 +98,7 @@ export function PublicPageShell({
       <footer className="border-t border-[#E5D7C3] bg-[#FFFAF0] dark:border-[#3A322A] dark:bg-[#2A2520]">
         <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-8 sm:grid-cols-3 sm:px-6">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#177373] text-white">
-                <Waves className="h-4 w-4" />
-              </span>
-              <span className="font-display text-base font-extrabold text-[#2A231D] dark:text-[#F5EFE6]">
-                KaitoFin
-              </span>
-            </div>
+            <KaitoFinLogo variant="full" className="h-7 w-auto" />
             <p className="mt-2 text-xs leading-relaxed text-[#4A4036] dark:text-[#D4C9BC]">
               Aplikasi pencatatan dan pengelolaan keuangan pribadi serta bisnis berbasis web. Mata uang
               pembayaran resmi: Rupiah (IDR / Rp).

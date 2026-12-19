@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Lock, ShieldCheck, Sparkles, Wallet, Waves, MessageCircle } from 'lucide-react';
+import { Lock, ShieldCheck, Sparkles, Wallet, MessageCircle } from 'lucide-react';
+import { KaitoFinLogo } from './KaitoFinLogo';
 import { useKaitoFin } from './KaitoFinProvider';
 import {
   ADMIN_WHATSAPP_DEFAULT,
@@ -36,18 +37,11 @@ export function LoginGate() {
           {/* Primary Sign-In Card (First on mobile for above-the-fold CTA) */}
           <div className="lg:col-span-6 lg:order-2">
             <div className="rounded-3xl border border-[#DFD2BE] bg-[#FFFAF0] p-6 sm:p-8 shadow-[0_12px_36px_rgba(42,35,29,0.08)] dark:border-[#3E362E] dark:bg-[#2A2520]">
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1F8A8A] text-white shadow-sm">
-                  <Waves className="h-6 w-6" />
-                </span>
-                <div>
-                  <p className="font-display text-2xl font-extrabold tracking-tight text-[#2A231D] dark:text-[#F5EFE6]">
-                    KaitoFin
-                  </p>
-                  <p className="text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
-                    Your Money, Clearly Managed
-                  </p>
-                </div>
+              <div className="flex flex-col items-start gap-1.5">
+                <KaitoFinLogo variant="full" className="h-10 w-auto" />
+                <p className="text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
+                  Your Money, Clearly Managed
+                </p>
               </div>
 
               <div className="mt-6">

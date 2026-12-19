@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Loader2, Waves } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { KaitoFinLogo } from './KaitoFinLogo';
 import { KaitoFinProvider, useKaitoFin } from './KaitoFinProvider';
 import { AppShell } from './AppShell';
 import { LoginGate } from './LoginGate';
@@ -78,9 +79,7 @@ function AuthenticatedAppGate() {
   if (authLoading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#FBF3E4] px-4 text-[#2A231D] dark:bg-[#1E1A16] dark:text-[#F5EFE6]">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1F8A8A] text-white shadow-sm">
-          <Waves className="h-6 w-6" />
-        </div>
+        <KaitoFinLogo variant="mark" className="h-12 w-12" badge />
         <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
           <Loader2 className="h-4 w-4 animate-spin text-[#1F8A8A]" />
           <span>Memeriksa sesi login...</span>
@@ -96,9 +95,7 @@ function AuthenticatedAppGate() {
   if (!cloudReady) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#FBF3E4] px-4 text-center text-[#2A231D] dark:bg-[#1E1A16] dark:text-[#F5EFE6]">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1F8A8A] text-white shadow-sm">
-          <Waves className="h-6 w-6" />
-        </div>
+        <KaitoFinLogo variant="mark" className="h-12 w-12" badge />
         <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
           <Loader2 className="h-4 w-4 animate-spin text-[#1F8A8A]" />
           <span>Menyiapkan data keuangan akunmu...</span>

@@ -25,6 +25,7 @@ import {
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { useKaitoFin, type AppView } from './KaitoFinProvider';
 import { DynamicIcon } from './icons';
+import { KaitoFinLogo } from './KaitoFinLogo';
 import {
   centsToDecimal,
   formatMoney,
@@ -537,9 +538,7 @@ export function HomeView() {
 
           {groupedByDate.length === 0 ? (
             <div className="my-8 flex flex-col items-center rounded-2xl bg-[#FBF3E4]/75 px-6 py-10 text-center dark:bg-[#1E1A16]/75">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1F8A8A] text-white shadow-sm">
-                <Waves className="h-7 w-7" />
-              </div>
+              <KaitoFinLogo variant="mark" className="h-14 w-14" badge />
               <h3 className="mt-4 font-display text-lg font-bold text-[#2A231D] dark:text-[#F5EFE6]">
                 Belum ada transaksi
               </h3>
