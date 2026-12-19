@@ -122,8 +122,12 @@ function QuickRecordSheetInner() {
   const defaultAcc = editTx?.accountId || recordPreset?.accountId || wsAccounts[0]?.id || '';
   const secondAcc =
     editTx?.toAccountId || recordPreset?.toAccountId || wsAccounts[1]?.id || wsAccounts[0]?.id || '';
-  const matchingInitialCats = wsCategories.filter(
-    (c) => c.kind === (initialType === 'income' || initialType === 'owner_contribution' ? 'income' : 'expense')
+  const matchingInitialCats = wsCategories.filter((c) =>
+    initialType === 'income' || initialType === 'owner_contribution'
+      ? c.kind === 'income'
+      : initialType === 'investment'
+        ? c.kind === 'investment'
+        : c.kind === 'expense'
   );
   const defaultCat = editTx?.categoryId ?? recordPreset?.categoryId ?? matchingInitialCats[0]?.id ?? '';
 
@@ -143,7 +147,9 @@ function QuickRecordSheetInner() {
     () => editTx?.occurredOn || recordPreset?.occurredOn || getTodayJakarta()
   );
   const [description, setDescription] = useState(() => editTx?.description || recordPreset?.description || '');
+  const [notes, setNotes] = useState(() => editTx?.notes || '');
   const [reimburse, setReimburse] = useState(() => editTx?.reimbursementStatus === 'pending');
+  const [confirmingEdit, setConfirmingEdit] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -174,8 +180,12 @@ function QuickRecordSheetInner() {
   const [scanCatId, setScanCatId] = useState(() => defaultCat);
   const [scanAccId, setScanAccId] = useState(() => defaultAcc);
 
-  const filteredCategories = wsCategories.filter(
-    (c) => c.kind === (txType === 'income' || txType === 'owner_contribution' ? 'income' : 'expense')
+  const filteredCategories = wsCategories.filter((c) =>
+    txType === 'income' || txType === 'owner_contribution'
+      ? c.kind === 'income'
+      : txType === 'investment'
+        ? c.kind === 'investment'
+        : c.kind === 'expense'
   );
 
   const computedAmount = evaluateNumpadExpression(expr);
@@ -204,12 +214,17 @@ function QuickRecordSheetInner() {
     if (!trimmed || creatingCat) return;
     setCreatingCat(true);
     try {
-      const kind = txType === 'income' || txType === 'owner_contribution' ? 'income' : 'expense';
+      const kind =
+        txType === 'income' || txType === 'owner_contribution'
+          ? 'income'
+          : txType === 'investment'
+            ? 'investment'
+            : 'expense';
       const created = await addCategory({
         kind,
         name: trimmed,
-        icon: 'Tag',
-        color: kind === 'income' ? '#CDEEDD' : '#FFD9B8',
+        icon: kind === 'investment' ? 'TrendingUp' : 'Tag',
+        color: kind === 'income' || kind === 'investment' ? '#CDEEDD' : '#FFD9B8',
       });
       if (created?.id) {
         setCategoryId(created.id);
@@ -239,6 +254,11 @@ function QuickRecordSheetInner() {
       return;
     }
 
+    if (isEditMode && editTx && !confirmingEdit) {
+      setConfirmingEdit(true);
+      return;
+    }
+
     setSaving(true);
     const catName = wsCategories.find((c) => c.id === categoryId)?.name || 'Transaksi';
     const payload = {
@@ -253,7 +273,10 @@ function QuickRecordSheetInner() {
         description.trim() ||
         (txType === 'transfer'
           ? `Transfer ke ${wsAccounts.find((a) => a.id === toAccountId)?.name || 'Rekening'}`
-          : catName),
+          : txType === 'investment'
+            ? `Investasi ${catName}`
+            : catName),
+      notes: notes.trim() || null,
       reimbursementStatus:
         txType === 'expense'
           ? reimburse
@@ -272,6 +295,7 @@ function QuickRecordSheetInner() {
     setSaving(false);
 
     if (!res.ok) {
+      setConfirmingEdit(false);
       setErrorMsg(res.error || 'Gagal menyimpan transaksi.');
       return;
     }
@@ -596,6 +620,7 @@ function QuickRecordSheetInner() {
                     : ([
                         { id: 'expense', label: 'Uang Keluar' },
                         { id: 'income', label: 'Uang Masuk' },
+                        { id: 'investment', label: 'Investasi' },
                         { id: 'transfer', label: 'Transfer' },
                       ] as Array<{ id: TransactionType; label: string }>)
                 ).map((tab) => (
@@ -605,20 +630,25 @@ function QuickRecordSheetInner() {
                     onClick={() => {
                       setTxType(tab.id);
                       setErrorMsg(null);
-                      const nextCats = wsCategories.filter(
-                        (c) =>
-                          c.kind ===
-                          (tab.id === 'income' || tab.id === 'owner_contribution' ? 'income' : 'expense')
+                      setConfirmingEdit(false);
+                      const nextCats = wsCategories.filter((c) =>
+                        tab.id === 'income' || tab.id === 'owner_contribution'
+                          ? c.kind === 'income'
+                          : tab.id === 'investment'
+                            ? c.kind === 'investment'
+                            : c.kind === 'expense'
                       );
                       setCategoryId(nextCats[0]?.id || '');
                     }}
-                    className={`flex-1 min-h-[40px] rounded-xl px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`flex-1 min-h-[40px] rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                       txType === tab.id
                         ? tab.id === 'expense' || tab.id === 'owner_withdrawal'
                           ? 'bg-[#B43D36] text-white'
                           : tab.id === 'income' || tab.id === 'owner_contribution'
-                            ? 'bg-[#2E7D54] text-white'
-                            : 'bg-[#466799] text-white'
+                            ? 'bg-[#237A4B] text-white'
+                            : tab.id === 'investment'
+                              ? 'bg-[#177373] text-white'
+                              : 'bg-[#355585] text-white'
                         : 'bg-[#F3E9D8] text-[#4A4036] dark:bg-[#1E1A16] dark:text-[#C7BCAE]'
                     }`}
                   >
@@ -791,10 +821,18 @@ function QuickRecordSheetInner() {
                 <input
                   type="text"
                   aria-label="Catatan atau deskripsi transaksi"
-                  placeholder="Catatan singkat (mis. Ayam geprek, Kopi pagi...)"
+                  placeholder="Deskripsi singkat (mis. Ayam geprek, Kopi pagi...)"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="mt-2 w-full border-t border-[#F0E6D6] pt-2 text-sm text-[#2A231D] placeholder:text-[#6E6053] focus:outline-none dark:border-[#342E28] dark:text-[#F5EFE6] dark:placeholder:text-[#9E9080]"
+                  className="mt-2 w-full border-t border-[#F0E6D6] pt-2 text-sm text-[#2A231D] placeholder:text-[#66594C] focus:outline-none dark:border-[#342E28] dark:text-[#F5EFE6] dark:placeholder:text-[#ABA093]"
+                />
+                <input
+                  type="text"
+                  aria-label="Catatan tambahan opsional"
+                  placeholder="Catatan tambahan (opsional)"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="mt-2 w-full border-t border-[#F0E6D6] pt-2 text-xs text-[#4A4036] placeholder:text-[#66594C] focus:outline-none dark:border-[#342E28] dark:text-[#D4C9BC] dark:placeholder:text-[#ABA093]"
                 />
               </div>
 
@@ -845,6 +883,43 @@ function QuickRecordSheetInner() {
                 >
                   {errorMsg}
                 </p>
+              )}
+
+              {/* Inline Edit Confirmation Card */}
+              {isEditMode && confirmingEdit && (
+                <div className="space-y-2.5 rounded-2xl border border-[#177373]/40 bg-[#E6F4F6] p-4 text-xs dark:border-[#4FC3C3]/40 dark:bg-[#192C30]">
+                  <p className="font-bold text-[#143D3F] dark:text-[#E5F7F7]">
+                    Konfirmasi Perubahan Transaksi
+                  </p>
+                  <p className="text-[#2A5456] dark:text-[#B9E2E2]">
+                    Jenis: <strong>{txType}</strong> · Nominal:{' '}
+                    <strong className="font-mono">
+                      {formatMoney(centsToDecimal(Math.round(computedAmount * 100)))}
+                    </strong>{' '}
+                    · Tanggal: <strong className="font-mono">{occurredOn}</strong>
+                  </p>
+                  <p className="text-[#2A5456] dark:text-[#B9E2E2]">
+                    Saldo rekening asal{txType === 'transfer' ? ' dan tujuan' : ''} serta statistik
+                    dashboard akan diperbarui secara atomik.
+                  </p>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setConfirmingEdit(false)}
+                      className="h-9 flex-1 rounded-xl border border-[#177373]/30 bg-white font-bold text-[#2A231D] dark:bg-[#223A3F] dark:text-[#E5F7F7]"
+                    >
+                      Kembali Edit
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="h-9 flex-1 rounded-xl bg-[#177373] font-bold text-white hover:bg-[#125C5C] disabled:opacity-55"
+                    >
+                      {saving ? 'Menyimpan...' : 'Ya, Simpan Perubahan'}
+                    </button>
+                  </div>
+                </div>
               )}
 
               {/* Tactile Numpad */}

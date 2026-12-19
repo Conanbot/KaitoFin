@@ -72,7 +72,8 @@ export function HomeView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [chartTab, setChartTab] = useState<'expense' | 'income'>('expense');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const wsId = state.activeWorkspaceId;
   const hide = state.profile.hideAmounts;
@@ -540,27 +541,35 @@ export function HomeView() {
                 <Waves className="h-7 w-7" />
               </div>
               <h3 className="mt-4 font-display text-lg font-bold text-[#2A231D] dark:text-[#F5EFE6]">
-                Catat transaksi pertamamu
+                Belum ada transaksi
               </h3>
               <p className="mt-1 max-w-sm text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
-                Foto struk belanja atau catat pengeluaran harian secara manual dalam hitungan detik.
+                Belum ada transaksi. Mulai catat pemasukan atau pengeluaran pertamamu.
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => openRecordSheet({ mode: 'scan' })}
-                  className="flex h-11 items-center gap-1.5 rounded-xl bg-[#1F8A8A] px-4 text-xs font-semibold text-white hover:bg-[#176E6E]"
+                  onClick={() => openRecordSheet({ mode: 'manual', type: 'expense' })}
+                  className="flex h-11 items-center gap-1.5 rounded-xl bg-[#177373] px-4 text-xs font-bold text-white hover:bg-[#125C5C]"
                 >
-                  <ScanLine className="h-4 w-4" />
-                  Scan Struk
+                  <Plus className="h-4 w-4" />
+                  Tambah Transaksi
                 </button>
                 <button
                   type="button"
-                  onClick={() => openRecordSheet({ mode: 'manual', type: 'expense' })}
-                  className="flex h-11 items-center gap-1.5 rounded-xl border border-[#DFD2BE] bg-white px-4 text-xs font-semibold text-[#2A231D] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
+                  onClick={() => setActiveView('assets')}
+                  className="flex h-11 items-center gap-1.5 rounded-xl border border-[#DFD2BE] bg-white px-4 text-xs font-bold text-[#2A231D] hover:bg-[#F3E9D8] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
                 >
-                  <Plus className="h-4 w-4" />
-                  Catat Manual
+                  <Wallet className="h-4 w-4" />
+                  Tambah Aset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openRecordSheet({ mode: 'scan' })}
+                  className="flex h-11 items-center gap-1.5 rounded-xl border border-[#177373]/40 bg-[#C7EAF0]/70 px-4 text-xs font-bold text-[#115959] hover:bg-[#C7EAF0] dark:border-[#4FC3C3]/40 dark:bg-[#1B4249] dark:text-[#8BE8E8]"
+                >
+                  <ScanLine className="h-4 w-4" />
+                  Scan Struk
                 </button>
               </div>
             </div>
@@ -577,6 +586,7 @@ export function HomeView() {
                       const acc = accountMap[tx.accountId];
                       const toAcc = tx.toAccountId ? accountMap[tx.toAccountId] : null;
                       const isTransfer = tx.type === 'transfer';
+                      const isInvestment = tx.type === 'investment';
                       const isIncome = tx.type === 'income' || tx.type === 'owner_contribution';
 
                       return (
@@ -590,11 +600,15 @@ export function HomeView() {
                               style={{
                                 backgroundColor: isTransfer
                                   ? '#D7E3F4'
-                                  : cat?.color || '#FFD9B8',
+                                  : isInvestment
+                                    ? '#CDEEDD'
+                                    : cat?.color || '#FFD9B8',
                               }}
                             >
                               {isTransfer ? (
                                 <ArrowRightLeft className="h-4 w-4 text-[#355585]" />
+                              ) : isInvestment ? (
+                                <TrendingUp className="h-4 w-4 text-[#14593C]" />
                               ) : (
                                 <DynamicIcon name={cat?.icon || 'Tag'} className="h-4 w-4" />
                               )}
@@ -606,7 +620,9 @@ export function HomeView() {
                               <p className="truncate text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
                                 {isTransfer
                                   ? `${acc?.name || 'Rekening'} → ${toAcc?.name || 'Tujuan'}`
-                                  : `${cat?.name || 'Umum'} · ${acc?.name || 'Rekening'}`}
+                                  : isInvestment
+                                    ? `Investasi · ${cat?.name || 'Portofolio'} · ${acc?.name || 'Rekening'}`
+                                    : `${cat?.name || 'Umum'} · ${acc?.name || 'Rekening'}`}
                                 {tx.reimbursementStatus === 'pending' ? ' · Menunggu Reimburse' : ''}
                                 {tx.reimbursementStatus === 'settled' ? ' · Reimburse Selesai' : ''}
                               </p>
@@ -618,9 +634,11 @@ export function HomeView() {
                               className={`mr-1 font-mono text-sm font-bold tabular-nums ${
                                 isTransfer
                                   ? 'text-[#355585] dark:text-[#9FC0F2]'
-                                  : isIncome
-                                    ? 'text-[#237A4B] dark:text-[#76E0A6]'
-                                    : 'text-[#B43D36] dark:text-[#F48A84]'
+                                  : isInvestment
+                                    ? 'text-[#146E6E] dark:text-[#5CD6D6]'
+                                    : isIncome
+                                      ? 'text-[#237A4B] dark:text-[#76E0A6]'
+                                      : 'text-[#B43D36] dark:text-[#F48A84]'
                               }`}
                             >
                               {isTransfer ? '' : isIncome ? '+' : '-'}
@@ -637,29 +655,15 @@ export function HomeView() {
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
 
-                            {confirmDeleteId === tx.id ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  deleteTransaction(tx.id);
-                                  setConfirmDeleteId(null);
-                                }}
-                                aria-label={`Konfirmasi hapus ${tx.description}`}
-                                className="rounded-lg bg-[#B43D36] px-2 py-1 text-[11px] font-bold text-white"
-                              >
-                                Hapus?
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(tx.id)}
-                                aria-label={`Hapus transaksi ${tx.description}`}
-                                title="Hapus transaksi"
-                                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5E5247] hover:bg-[#F3E9D8] hover:text-[#B43D36] dark:text-[#C7BCAE] dark:hover:bg-[#352E28]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargetId(tx.id)}
+                              aria-label={`Hapus transaksi ${tx.description}`}
+                              title="Hapus transaksi"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5E5247] hover:bg-[#F3E9D8] hover:text-[#B43D36] dark:text-[#C7BCAE] dark:hover:bg-[#352E28]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </div>
                       );
@@ -671,6 +675,102 @@ export function HomeView() {
           )}
         </section>
       </div>
+      {/* Delete Transaction Confirmation Dialog */}
+      {(() => {
+        const targetTx = deleteTargetId
+          ? wsTransactions.find((t) => t.id === deleteTargetId) || null
+          : null;
+        if (!targetTx) return null;
+        const targetAcc = accountMap[targetTx.accountId];
+        const targetToAcc = targetTx.toAccountId ? accountMap[targetTx.toAccountId] : null;
+        const targetCat = targetTx.categoryId ? categoryMap[targetTx.categoryId] : null;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi hapus transaksi"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          >
+            <div className="w-full max-w-md rounded-3xl border border-[#DFD2BE] bg-[#FFFAF0] p-6 shadow-2xl dark:border-[#3E362E] dark:bg-[#2A2520]">
+              <h3 className="font-display text-lg font-extrabold text-[#2A231D] dark:text-[#F5EFE6]">
+                Hapus Transaksi?
+              </h3>
+              <p className="mt-1 text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
+                Transaksi akan ditandai terhapus (soft delete) agar dapat diaudit, dan saldo rekening
+                serta statistik dashboard akan diperbarui otomatis.
+              </p>
+
+              <div className="mt-4 space-y-1.5 rounded-2xl border border-[#EFE5D5] bg-white p-4 text-xs dark:border-[#3A322A] dark:bg-[#1E1A16]">
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5E5247] dark:text-[#C7BCAE]">Deskripsi</span>
+                  <span className="font-bold text-[#2A231D] dark:text-[#F5EFE6]">
+                    {targetTx.description || targetCat?.name || 'Transaksi'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5E5247] dark:text-[#C7BCAE]">Jenis</span>
+                  <span className="font-semibold text-[#2A231D] dark:text-[#F5EFE6]">
+                    {targetTx.type === 'income'
+                      ? 'Pemasukan'
+                      : targetTx.type === 'transfer'
+                        ? 'Transfer'
+                        : targetTx.type === 'investment'
+                          ? 'Investasi'
+                          : 'Pengeluaran'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5E5247] dark:text-[#C7BCAE]">Nominal</span>
+                  <span className="font-mono font-bold text-[#B43D36] tabular-nums dark:text-[#F48A84]">
+                    {formatMoney(targetTx.amount, { currency, hideAmounts: hide })}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5E5247] dark:text-[#C7BCAE]">Rekening</span>
+                  <span className="font-semibold text-[#2A231D] dark:text-[#F5EFE6]">
+                    {targetTx.type === 'transfer'
+                      ? `${targetAcc?.name || '-'} → ${targetToAcc?.name || '-'}`
+                      : targetAcc?.name || '-'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#5E5247] dark:text-[#C7BCAE]">Tanggal</span>
+                  <span className="font-mono font-medium text-[#2A231D] dark:text-[#F5EFE6]">
+                    {targetTx.occurredOn}
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setDeleteTargetId(null)}
+                  className="h-10 rounded-xl border border-[#DFD2BE] bg-white px-4 text-xs font-bold text-[#2A231D] hover:bg-[#F3E9D8] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={async () => {
+                    setDeleting(true);
+                    try {
+                      await deleteTransaction(targetTx.id);
+                      setDeleteTargetId(null);
+                    } finally {
+                      setDeleting(false);
+                    }
+                  }}
+                  className="h-10 rounded-xl bg-[#B43D36] px-4 text-xs font-bold text-white hover:bg-[#94312B] disabled:opacity-55"
+                >
+                  {deleting ? 'Menghapus...' : 'Ya, Hapus Transaksi'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

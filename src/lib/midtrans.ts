@@ -1,0 +1,162 @@
+import crypto from 'node:crypto';
+
+export type MidtransPaymentStatus =
+  | 'pending'
+  | 'settlement'
+  | 'deny'
+  | 'cancel'
+  | 'expire'
+  | 'failure';
+
+export interface MidtransConfig {
+  serverKey: string;
+  clientKey: string;
+  isProduction: boolean;
+  snapApiUrl: string;
+  snapJsUrl: string;
+}
+
+function isRealValue(val: string | undefined): val is string {
+  if (!val) return false;
+  const trimmed = val.trim();
+  return Boolean(trimmed) && !trimmed.startsWith('MY_') && !trimmed.includes('PLACEHOLDER');
+}
+
+export function isMidtransConfigured(): boolean {
+  return (
+    isRealValue(process.env.MIDTRANS_SERVER_KEY) &&
+    isRealValue(process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY)
+  );
+}
+
+export function getMidtransConfig(): MidtransConfig {
+  const serverKey = (process.env.MIDTRANS_SERVER_KEY || '').trim();
+  const clientKey = (process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '').trim();
+  const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+
+  return {
+    serverKey,
+    clientKey,
+    isProduction,
+    snapApiUrl: isProduction
+      ? 'https://app.midtrans.com/snap/v1/transactions'
+      : 'https://app.sandbox.midtrans.com/snap/v1/transactions',
+    snapJsUrl: isProduction
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js',
+  };
+}
+
+/**
+ * SHA-512(order_id + status_code + gross_amount + server_key)
+ * Uses exact gross_amount string from Midtrans webhook notification.
+ */
+export function computeMidtransSignature(params: {
+  orderId: string;
+  statusCode: string;
+  grossAmount: string;
+  serverKey: string;
+}): string {
+  const raw = `${params.orderId}${params.statusCode}${params.grossAmount}${params.serverKey}`;
+  return crypto.createHash('sha512').update(raw, 'utf8').digest('hex');
+}
+
+export function verifyMidtransSignature(params: {
+  orderId: string;
+  statusCode: string;
+  grossAmount: string;
+  signatureKey: string;
+  serverKey: string;
+}): boolean {
+  if (!params.serverKey || !params.signatureKey) return false;
+  const expected = computeMidtransSignature(params);
+  const received = params.signatureKey.trim().toLowerCase();
+  if (expected.length !== received.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(received, 'utf8'));
+}
+
+export function normalizeMidtransStatus(
+  transactionStatus: string,
+  fraudStatus?: string | null
+): MidtransPaymentStatus {
+  const status = transactionStatus.trim().toLowerCase();
+  const fraud = (fraudStatus || '').trim().toLowerCase();
+
+  if (status === 'settlement') return 'settlement';
+  if (status === 'capture') {
+    if (!fraud || fraud === 'accept') return 'settlement';
+    if (fraud === 'challenge') return 'pending';
+    return 'deny';
+  }
+  if (status === 'pending') return 'pending';
+  if (status === 'deny') return 'deny';
+  if (status === 'cancel') return 'cancel';
+  if (status === 'expire') return 'expire';
+  return 'failure';
+}
+
+export async function requestMidtransSnapToken(
+  params: {
+    orderId: string;
+    grossAmount: number;
+    plan: 'pro_monthly' | 'pro_yearly';
+    customerEmail: string;
+    customerName: string;
+    config?: MidtransConfig;
+  },
+  fetchFn: typeof fetch = fetch
+): Promise<{ token: string; redirect_url?: string }> {
+  const cfg = params.config ?? getMidtransConfig();
+  if (!isRealValue(cfg.serverKey)) {
+    throw new Error('MIDTRANS_NOT_CONFIGURED');
+  }
+
+  const amountInt = Math.round(params.grossAmount);
+  if (!Number.isInteger(amountInt) || amountInt <= 0) {
+    throw new Error('INVALID_AMOUNT');
+  }
+
+  const itemName =
+    params.plan === 'pro_yearly' ? 'KaitoFin Pro Tahunan (12 Bulan)' : 'KaitoFin Pro Bulanan (1 Bulan)';
+
+  const authHeader = `Basic ${Buffer.from(`${cfg.serverKey}:`).toString('base64')}`;
+  const response = await fetchFn(cfg.snapApiUrl, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: authHeader,
+    },
+    body: JSON.stringify({
+      transaction_details: {
+        order_id: params.orderId,
+        gross_amount: amountInt,
+      },
+      item_details: [
+        {
+          id: params.plan,
+          price: amountInt,
+          quantity: 1,
+          name: itemName,
+        },
+      ],
+      customer_details: {
+        first_name: params.customerName.slice(0, 60) || 'Pengguna KaitoFin',
+        email: params.customerEmail,
+      },
+    }),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as {
+    token?: string;
+    redirect_url?: string;
+    error_messages?: string[];
+  };
+
+  if (!response.ok || !data.token) {
+    const detail = data.error_messages?.join(', ') || `HTTP ${response.status}`;
+    throw new Error(`MIDTRANS_SNAP_ERROR:${detail}`);
+  }
+
+  return { token: data.token, redirect_url: data.redirect_url };
+}

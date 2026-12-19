@@ -12,10 +12,27 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useKaitoFin } from './KaitoFinProvider';
-import { DynamicIcon } from './icons';
-import { calculateNetWorth, centsToDecimal, formatMoney, parseMoneyToCents } from '@/lib/finance';
+import { AVAILABLE_ICON_NAMES, DynamicIcon } from './icons';
+import {
+  calculateNetWorth,
+  centsToDecimal,
+  computeAccountSummaryAndTimeline,
+  formatMoney,
+  parseMoneyToCents,
+} from '@/lib/finance';
 import { getTodayJakarta } from '@/lib/seed-data';
 import type { Account, AccountKind, Liability, LiabilityKind, OtherAsset } from '@/lib/types';
 
@@ -27,6 +44,7 @@ export function AssetsView() {
     openRecordSheet,
     addAccount,
     updateAccount,
+    archiveAccount,
     deleteAccount,
     addOtherAsset,
     updateOtherAsset,
@@ -47,8 +65,12 @@ export function AssetsView() {
   const [accName, setAccName] = useState('');
   const [accKind, setAccKind] = useState<AccountKind>('bank');
   const [accBalance, setAccBalance] = useState('0');
+  const [accIcon, setAccIcon] = useState('Landmark');
+  const [accColor, setAccColor] = useState(ACCOUNT_COLORS[0]);
+  const [accDesc, setAccDesc] = useState('');
   const [accAllowNeg, setAccAllowNeg] = useState(false);
-  const [confirmDeleteAccId, setConfirmDeleteAccId] = useState<string | null>(null);
+  const [deleteModalAccId, setDeleteModalAccId] = useState<string | null>(null);
+  const [detailAccountId, setDetailAccountId] = useState<string | null>(null);
 
   // Other Asset form state (add & edit)
   const [showOtherAssetForm, setShowOtherAssetForm] = useState(false);
@@ -114,6 +136,9 @@ export function AssetsView() {
     setAccName(acc.name);
     setAccKind(acc.kind);
     setAccBalance(String(Math.round(parseMoneyToCents(acc.openingBalance) / 100)));
+    setAccIcon(acc.icon || 'Wallet');
+    setAccColor(acc.color || ACCOUNT_COLORS[0]);
+    setAccDesc(acc.description || '');
     setAccAllowNeg(acc.allowNegative);
     setShowAccountForm(true);
   };
@@ -123,6 +148,9 @@ export function AssetsView() {
     setAccName('');
     setAccKind('bank');
     setAccBalance('0');
+    setAccIcon('Landmark');
+    setAccColor(ACCOUNT_COLORS[wsAccounts.length % ACCOUNT_COLORS.length]);
+    setAccDesc('');
     setAccAllowNeg(false);
     setShowAccountForm(false);
   };
@@ -137,7 +165,9 @@ export function AssetsView() {
         kind: accKind,
         openingBalance: centsToDecimal(Math.round(bal * 100)),
         allowNegative: accAllowNeg,
-        color: editingAccount.color,
+        icon: accIcon,
+        color: accColor,
+        description: accDesc.trim() || null,
       });
     } else {
       await addAccount({
@@ -145,15 +175,9 @@ export function AssetsView() {
         kind: accKind,
         openingBalance: centsToDecimal(Math.round(bal * 100)),
         allowNegative: accAllowNeg,
-        icon:
-          accKind === 'ewallet'
-            ? 'Smartphone'
-            : accKind === 'cash'
-              ? 'Banknote'
-              : accKind === 'savings'
-                ? 'PiggyBank'
-                : 'Landmark',
-        color: ACCOUNT_COLORS[wsAccounts.length % ACCOUNT_COLORS.length],
+        icon: accIcon,
+        color: accColor,
+        description: accDesc.trim() || null,
       });
     }
     resetAccountForm();
@@ -311,47 +335,112 @@ export function AssetsView() {
         {showAccountForm && (
           <form
             onSubmit={handleSubmitAccount}
-            className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-[#DFD2BE] bg-white p-4 sm:grid-cols-4 dark:border-[#3E362E] dark:bg-[#1E1A16]"
+            className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-[#DFD2BE] bg-white p-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-[#3E362E] dark:bg-[#1E1A16]"
           >
-            <input
-              type="text"
-              required
-              placeholder="Nama rekening (mis. SeaBank, GoPay)"
-              value={accName}
-              onChange={(e) => setAccName(e.target.value)}
-              className="h-10 rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 text-sm text-[#2A231D] placeholder:text-[#6E6053] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
-            />
-            <select
-              value={accKind}
-              onChange={(e) => setAccKind(e.target.value as AccountKind)}
-              className="h-10 rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 text-sm text-[#2A231D] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
-            >
-              <option value="bank">Bank</option>
-              <option value="ewallet">E-Wallet</option>
-              <option value="cash">Tunai</option>
-              <option value="savings">Tabungan</option>
-              <option value="investment">Rekening Investasi</option>
-            </select>
-            <input
-              type="number"
-              min="0"
-              placeholder="Saldo awal (Rp)"
-              value={accBalance}
-              onChange={(e) => setAccBalance(e.target.value)}
-              className="h-10 rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 font-mono text-sm text-[#2A231D] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
-            />
-            <button
-              type="submit"
-              className="h-10 rounded-xl bg-[#1F8A8A] text-xs font-bold text-white hover:bg-[#176E6E]"
-            >
-              {editingAccount ? 'Simpan Perubahan' : 'Simpan Rekening'}
-            </button>
-            <label className="sm:col-span-4 flex items-center gap-2 text-xs font-medium text-[#4A4036] dark:text-[#D4C9BC]">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
+                Nama Aset / Rekening
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Mis. SeaBank, BCA, GoPay, Cash"
+                value={accName}
+                onChange={(e) => setAccName(e.target.value)}
+                className="h-10 w-full rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 text-sm text-[#2A231D] placeholder:text-[#66594C] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6] dark:placeholder:text-[#ABA093]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
+                Jenis Aset
+              </label>
+              <select
+                value={accKind}
+                onChange={(e) => setAccKind(e.target.value as AccountKind)}
+                className="h-10 w-full rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 text-sm text-[#2A231D] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
+              >
+                <option value="bank">Bank</option>
+                <option value="ewallet">E-Wallet</option>
+                <option value="cash">Cash / Tunai</option>
+                <option value="savings">Tabungan</option>
+                <option value="investment">Investasi</option>
+                <option value="other">Rekening Lainnya</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
+                Saldo Awal (Rp)
+              </label>
+              <input
+                type="number"
+                min="0"
+                placeholder="0"
+                value={accBalance}
+                onChange={(e) => setAccBalance(e.target.value)}
+                className="h-10 w-full rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 font-mono text-sm text-[#2A231D] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
+                Ikon
+              </label>
+              <select
+                value={accIcon}
+                onChange={(e) => setAccIcon(e.target.value)}
+                className="h-10 w-full rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 text-sm text-[#2A231D] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6]"
+              >
+                {AVAILABLE_ICON_NAMES.map((ic) => (
+                  <option key={ic} value={ic}>
+                    {ic}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
+                Deskripsi Opsional
+              </label>
+              <input
+                type="text"
+                placeholder="Mis. Rekening gaji utama atau dompet harian"
+                value={accDesc}
+                onChange={(e) => setAccDesc(e.target.value)}
+                className="h-10 w-full rounded-xl border border-[#DFD2BE] bg-[#FFFAF0] px-3 text-sm text-[#2A231D] placeholder:text-[#66594C] dark:border-[#3E362E] dark:bg-[#2A2520] dark:text-[#F5EFE6] dark:placeholder:text-[#ABA093]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
+                Warna Kartu
+              </label>
+              <div className="flex h-10 items-center gap-2">
+                {ACCOUNT_COLORS.map((sw) => (
+                  <button
+                    key={sw}
+                    type="button"
+                    aria-label={`Pilih warna ${sw}`}
+                    onClick={() => setAccColor(sw)}
+                    className={`h-7 w-7 rounded-full border-2 ${
+                      accColor === sw ? 'border-[#177373] scale-110' : 'border-transparent'
+                    }`}
+                    style={{ backgroundColor: sw }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                className="h-10 w-full rounded-xl bg-[#177373] text-xs font-bold text-white hover:bg-[#125C5C]"
+              >
+                {editingAccount ? 'Simpan Perubahan' : 'Simpan Rekening'}
+              </button>
+            </div>
+            <label className="sm:col-span-2 lg:col-span-4 flex items-center gap-2 text-xs font-medium text-[#4A4036] dark:text-[#D4C9BC]">
               <input
                 type="checkbox"
                 checked={accAllowNeg}
                 onChange={(e) => setAccAllowNeg(e.target.checked)}
-                className="accent-[#1F8A8A]"
+                className="accent-[#177373]"
               />
               Izinkan saldo negatif pada rekening ini
             </label>
@@ -389,50 +478,51 @@ export function AssetsView() {
                         type="button"
                         onClick={() => startEditAccount(acc)}
                         aria-label={`Edit rekening ${acc.name}`}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/70 text-[#4A4036] hover:text-[#146E6E] dark:bg-[#2A2520] dark:text-[#D4C9BC]"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/80 text-[#4A4036] hover:text-[#146E6E] dark:bg-[#2A2520] dark:text-[#D4C9BC]"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
-                      {confirmDeleteAccId === acc.id ? (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await deleteAccount(acc.id);
-                            setConfirmDeleteAccId(null);
-                          }}
-                          className="rounded-lg bg-[#B43D36] px-2 py-1 text-[10px] font-bold text-white"
-                        >
-                          Hapus?
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteAccId(acc.id)}
-                          aria-label={`Hapus rekening ${acc.name}`}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/70 text-[#4A4036] hover:text-[#B43D36] dark:bg-[#2A2520] dark:text-[#D4C9BC]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteModalAccId(acc.id)}
+                        aria-label={`Hapus rekening ${acc.name}`}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/80 text-[#4A4036] hover:text-[#B43D36] dark:bg-[#2A2520] dark:text-[#D4C9BC]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setDetailAccountId(acc.id)}
+                    className="mt-4 w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#177373] rounded-lg"
+                  >
                     <p className="text-[11px] font-semibold text-[#5E5247] dark:text-[#C7BCAE]">
                       {acc.kind === 'ewallet'
                         ? 'E-Wallet'
                         : acc.kind === 'cash'
-                          ? 'Tunai'
+                          ? 'Cash / Tunai'
                           : acc.kind === 'savings'
                             ? 'Tabungan'
                             : acc.kind === 'investment'
                               ? 'Investasi'
-                              : 'Bank'}
+                              : acc.kind === 'other'
+                                ? 'Lainnya'
+                                : 'Bank'}
                     </p>
                     <p className="text-sm font-bold text-[#2A231D] dark:text-[#F5EFE6]">{acc.name}</p>
+                    {acc.description && (
+                      <p className="truncate text-[11px] text-[#5E5247] dark:text-[#C7BCAE]">
+                        {acc.description}
+                      </p>
+                    )}
                     <p className="mt-0.5 font-mono text-lg font-bold text-[#2A231D] tabular-nums dark:text-[#F5EFE6]">
                       {formatMoney(centsToDecimal(bal), { currency, hideAmounts: hide })}
                     </p>
-                  </div>
+                    <p className="mt-1 text-[11px] font-bold text-[#146E6E] dark:text-[#5CD6D6]">
+                      Lihat Detail →
+                    </p>
+                  </button>
                 </div>
               );
             })}
@@ -873,6 +963,280 @@ export function AssetsView() {
           )}
         </section>
       </div>
+      {/* Account Delete / Archive Modal */}
+      {(() => {
+        const targetAcc = deleteModalAccId
+          ? wsAccounts.find((a) => a.id === deleteModalAccId) || null
+          : null;
+        if (!targetAcc) return null;
+        const balCents = nw.accountBalances[targetAcc.id] ?? 0;
+        const txCount = wsTxs.filter(
+          (t) => t.accountId === targetAcc.id || t.toAccountId === targetAcc.id
+        ).length;
+        const hasBalance = balCents !== 0;
+        const hasHistory = txCount > 0;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hapus atau arsipkan rekening"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          >
+            <div className="w-full max-w-md rounded-3xl border border-[#DFD2BE] bg-[#FFFAF0] p-6 shadow-2xl dark:border-[#3E362E] dark:bg-[#2A2520]">
+              <h3 className="font-display text-lg font-extrabold text-[#2A231D] dark:text-[#F5EFE6]">
+                Kelola Penghapusan: {targetAcc.name}
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#4A4036] dark:text-[#D4C9BC]">
+                Saldo saat ini:{' '}
+                <strong className="font-mono">
+                  {formatMoney(centsToDecimal(balCents), { currency, hideAmounts: hide })}
+                </strong>{' '}
+                · Transaksi tercatat: <strong>{txCount}</strong>
+              </p>
+
+              {hasBalance ? (
+                <div className="mt-4 rounded-2xl border border-[#D4AF49] bg-[#FFF8E1] p-3.5 text-xs font-semibold text-[#5A3F00] dark:border-[#6A541A] dark:bg-[#332A16] dark:text-[#FFE9A8]">
+                  Aset ini masih memiliki saldo. Kosongkan atau transfer saldo ke rekening lain
+                  terlebih dahulu sebelum menghapus atau mengarsipkan.
+                </div>
+              ) : hasHistory ? (
+                <div className="mt-4 rounded-2xl border border-[#177373]/30 bg-[#E6F4F6] p-3.5 text-xs font-medium text-[#143D3F] dark:bg-[#192C30] dark:text-[#B9E2E2]">
+                  Aset ini memiliki riwayat transaksi. Untuk mencegah transaksi kehilangan referensi,
+                  histori tidak dihapus otomatis. Anda dapat <strong>mengarsipkan</strong> rekening
+                  ini.
+                </div>
+              ) : (
+                <p className="mt-4 text-xs text-[#4A4036] dark:text-[#D4C9BC]">
+                  Rekening ini belum memiliki transaksi dan bersaldo Rp0 sehingga aman dihapus
+                  langsung.
+                </p>
+              )}
+
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteModalAccId(null)}
+                  className="h-10 rounded-xl border border-[#DFD2BE] bg-white px-4 text-xs font-bold text-[#2A231D] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
+                >
+                  Tutup
+                </button>
+                {!hasBalance && hasHistory && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await archiveAccount(targetAcc.id);
+                      setDeleteModalAccId(null);
+                    }}
+                    className="h-10 rounded-xl bg-[#177373] px-4 text-xs font-bold text-white hover:bg-[#125C5C]"
+                  >
+                    Arsipkan Rekening
+                  </button>
+                )}
+                {!hasBalance && !hasHistory && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteAccount(targetAcc.id);
+                      setDeleteModalAccId(null);
+                    }}
+                    className="h-10 rounded-xl bg-[#B43D36] px-4 text-xs font-bold text-white hover:bg-[#94312B]"
+                  >
+                    Hapus Permanen
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Account Detail Modal */}
+      {(() => {
+        const targetAcc = detailAccountId
+          ? wsAccounts.find((a) => a.id === detailAccountId) || null
+          : null;
+        if (!targetAcc) return null;
+        const summary = computeAccountSummaryAndTimeline(targetAcc, wsTxs);
+        const totalLiquid = Math.max(
+          0,
+          wsAccounts.reduce((acc, a) => acc + Math.max(0, nw.accountBalances[a.id] ?? 0), 0)
+        );
+        const sharePct =
+          totalLiquid > 0 && summary.balanceCents > 0
+            ? Math.round((summary.balanceCents / totalLiquid) * 100)
+            : 0;
+        const tickColor = state.profile.darkMode ? '#D4C9BC' : '#4A4036';
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detail aset ${targetAcc.name}`}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          >
+            <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#DFD2BE] bg-[#FFFAF0] shadow-2xl dark:border-[#3E362E] dark:bg-[#2A2520]">
+              <div className="flex items-center justify-between gap-3 border-b border-[#EDE1CE] px-6 py-4 dark:border-[#3A322A]">
+                <div className="flex items-center gap-3">
+                  <span
+                    className="flex h-10 w-10 items-center justify-center rounded-xl text-[#2A231D]"
+                    style={{ backgroundColor: targetAcc.color }}
+                  >
+                    <DynamicIcon name={targetAcc.icon} className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-lg font-extrabold text-[#2A231D] dark:text-[#F5EFE6]">
+                      {targetAcc.name}
+                    </h3>
+                    <p className="text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
+                      {targetAcc.description || 'Detail saldo, distribusi, dan riwayat transaksi'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailAccountId(null)}
+                  className="h-9 rounded-xl border border-[#DFD2BE] bg-white px-3.5 text-xs font-bold text-[#2A231D] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
+                >
+                  Tutup
+                </button>
+              </div>
+
+              <div className="flex-1 space-y-5 overflow-y-auto p-6">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-2xl border border-[#EFE5D5] bg-white p-3.5 dark:border-[#3A322A] dark:bg-[#1E1A16]">
+                    <p className="text-[11px] font-semibold text-[#5E5247] dark:text-[#C7BCAE]">
+                      Saldo Saat Ini
+                    </p>
+                    <p className="mt-1 font-mono text-sm font-bold text-[#2A231D] tabular-nums dark:text-[#F5EFE6]">
+                      {formatMoney(centsToDecimal(summary.balanceCents), { currency, hideAmounts: hide })}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#EFE5D5] bg-white p-3.5 dark:border-[#3A322A] dark:bg-[#1E1A16]">
+                    <p className="text-[11px] font-semibold text-[#5E5247] dark:text-[#C7BCAE]">
+                      Total Masuk
+                    </p>
+                    <p className="mt-1 font-mono text-sm font-bold text-[#237A4B] tabular-nums dark:text-[#76E0A6]">
+                      {formatMoney(centsToDecimal(summary.inflowCents), { currency, hideAmounts: hide })}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#EFE5D5] bg-white p-3.5 dark:border-[#3A322A] dark:bg-[#1E1A16]">
+                    <p className="text-[11px] font-semibold text-[#5E5247] dark:text-[#C7BCAE]">
+                      Total Keluar
+                    </p>
+                    <p className="mt-1 font-mono text-sm font-bold text-[#B43D36] tabular-nums dark:text-[#F48A84]">
+                      {formatMoney(centsToDecimal(summary.outflowCents), { currency, hideAmounts: hide })}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-[#EFE5D5] bg-white p-3.5 dark:border-[#3A322A] dark:bg-[#1E1A16]">
+                    <p className="text-[11px] font-semibold text-[#5E5247] dark:text-[#C7BCAE]">
+                      Distribusi Saldo
+                    </p>
+                    <p className="mt-1 font-mono text-sm font-bold text-[#146E6E] tabular-nums dark:text-[#5CD6D6]">
+                      {sharePct}%
+                    </p>
+                  </div>
+                </div>
+
+                {summary.timeline.length > 0 && (
+                  <div className="rounded-2xl border border-[#EFE5D5] bg-white p-4 dark:border-[#3A322A] dark:bg-[#1E1A16]">
+                    <p className="text-xs font-bold text-[#2A231D] dark:text-[#F5EFE6]">
+                      Grafik Perkembangan Saldo
+                    </p>
+                    <div className="mt-3 h-44 w-full min-w-0">
+                      <ResponsiveContainer width="100%" height={176}>
+                        <AreaChart data={summary.timeline}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#9C8E7E" opacity={0.35} />
+                          <XAxis dataKey="date" tick={{ fontSize: 10, fill: tickColor }} />
+                          <YAxis
+                            tick={{ fontSize: 10, fill: tickColor }}
+                            tickFormatter={(v) => formatMoney(Number(v), { compact: true, hideAmounts: hide })}
+                          />
+                          <Tooltip
+                            formatter={(v) => formatMoney(Number(v) || 0, { currency, hideAmounts: hide })}
+                            contentStyle={{
+                              backgroundColor: '#2A2520',
+                              border: '1px solid #4A4036',
+                              borderRadius: 12,
+                              color: '#FFFAF0',
+                              fontSize: 12,
+                            }}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="balance"
+                            stroke="#177373"
+                            fill="#C7EAF0"
+                            fillOpacity={0.55}
+                            isAnimationActive={false}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <p className="text-xs font-bold text-[#2A231D] dark:text-[#F5EFE6]">
+                    Riwayat Transaksi ({summary.accountTransactions.length})
+                  </p>
+                  {summary.accountTransactions.length === 0 ? (
+                    <p className="mt-2 rounded-2xl bg-[#FBF3E4]/70 py-6 text-center text-xs font-medium text-[#5E5247] dark:bg-[#1E1A16] dark:text-[#C7BCAE]">
+                      Belum ada transaksi pada rekening ini.
+                    </p>
+                  ) : (
+                    <div className="mt-2 divide-y divide-[#F0E6D6] rounded-2xl border border-[#EFE5D5] bg-white dark:divide-[#342E28] dark:border-[#3A322A] dark:bg-[#1E1A16]">
+                      {summary.accountTransactions.slice(0, 20).map((tx) => {
+                        const isIn =
+                          tx.type === 'income' ||
+                          tx.type === 'owner_contribution' ||
+                          (tx.type === 'transfer' && tx.toAccountId === targetAcc.id);
+                        return (
+                          <div
+                            key={tx.id}
+                            className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-bold text-[#2A231D] dark:text-[#F5EFE6]">
+                                {tx.description || tx.type}
+                              </p>
+                              <p className="text-[11px] text-[#5E5247] dark:text-[#C7BCAE]">
+                                {tx.occurredOn}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`font-mono font-bold tabular-nums ${
+                                  isIn
+                                    ? 'text-[#237A4B] dark:text-[#76E0A6]'
+                                    : 'text-[#B43D36] dark:text-[#F48A84]'
+                                }`}
+                              >
+                                {isIn ? '+' : '-'}
+                                {formatMoney(tx.amount, { currency, hideAmounts: hide })}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDetailAccountId(null);
+                                  openRecordSheet({ mode: 'manual', editTransaction: tx });
+                                }}
+                                aria-label={`Edit transaksi ${tx.description}`}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5E5247] hover:bg-[#F3E9D8] dark:text-[#C7BCAE]"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

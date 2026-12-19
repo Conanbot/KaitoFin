@@ -76,7 +76,7 @@ export function BusinessUpgradeGate() {
             await createUpgradeRequest('pro_monthly');
             setActiveView('settings');
           }}
-          className="flex h-11 items-center gap-2 rounded-xl bg-[#1F8A8A] px-5 text-sm font-semibold text-white hover:bg-[#176E6E]"
+          className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-semibold text-white hover:bg-[#125C5C]"
         >
           <Crown className="h-4 w-4" />
           Ajukan Upgrade Pro via WhatsApp
@@ -160,7 +160,7 @@ export function BusinessDashboardView() {
         </div>
         <div className="rounded-3xl border border-[#CFE3EE] bg-white p-5 dark:border-[#253742] dark:bg-[#1C2A32]">
           <p className="text-xs font-semibold text-[#2F4A58] dark:text-[#CBE0EB]">Piutang Invoice</p>
-          <p className="mt-2 font-mono text-2xl font-bold text-[#B07A12] tabular-nums dark:text-[#F0C15A]">
+          <p className="mt-2 font-mono text-2xl font-bold text-[#8A5C00] tabular-nums dark:text-[#F0C15A]">
             {formatMoney(centsToDecimal(receivablesCents), { currency, hideAmounts: hide })}
           </p>
         </div>
@@ -220,7 +220,7 @@ export function BusinessDashboardView() {
                             ? 'text-[#2E8558] dark:text-[#6FCF9B]'
                             : inv.status === 'overdue'
                               ? 'text-[#B8433B] dark:text-[#F09A92]'
-                              : 'text-[#B07A12] dark:text-[#F0C15A]'
+                              : 'text-[#8A5C00] dark:text-[#F0C15A]'
                         }`}
                       >
                         {inv.status === 'paid' ? 'Lunas' : inv.status === 'overdue' ? 'Jatuh Tempo' : 'Menunggu Bayar'}
@@ -455,7 +455,7 @@ export function BusinessInvoicesView() {
                     <button
                       type="button"
                       onClick={() => markInvoicePaid(inv.id, bizAcc.id)}
-                      className="flex h-9 items-center gap-1 rounded-xl bg-[#3E9B6B] px-3.5 text-xs font-semibold text-white hover:bg-[#2F7C54]"
+                      className="flex h-9 items-center gap-1 rounded-xl bg-[#237A4B] px-3.5 text-xs font-semibold text-white hover:bg-[#1B603B]"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Tandai Lunas

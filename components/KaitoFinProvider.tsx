@@ -103,14 +103,23 @@ interface KaitoFinContextValue {
   ) => Promise<{ ok: boolean; error?: string }>;
   deleteTransaction: (txId: string) => Promise<void>;
   addAccount: (input: Omit<Account, 'id' | 'workspaceId' | 'isActive' | 'sortOrder'>) => Promise<void>;
-  updateAccount: (id: string, input: Pick<Account, 'name' | 'kind' | 'openingBalance' | 'allowNegative' | 'color'>) => Promise<void>;
+  updateAccount: (
+    id: string,
+    input: Pick<Account, 'name' | 'kind' | 'openingBalance' | 'allowNegative' | 'color' | 'icon' | 'description'>
+  ) => Promise<void>;
+  archiveAccount: (id: string) => Promise<{ ok: boolean; error?: string }>;
   deleteAccount: (id: string) => Promise<{ ok: boolean; error?: string }>;
   addOtherAsset: (input: Omit<OtherAsset, 'id' | 'workspaceId'>) => Promise<void>;
   updateOtherAsset: (id: string, input: Omit<OtherAsset, 'id' | 'workspaceId'>) => Promise<void>;
   deleteOtherAsset: (id: string) => Promise<void>;
   addCategory: (input: Omit<Category, 'id' | 'workspaceId' | 'sortOrder'>) => Promise<Category | null>;
-  updateCategory: (id: string, input: Pick<Category, 'name' | 'kind' | 'color'>) => Promise<void>;
-  deleteCategory: (id: string) => Promise<void>;
+  updateCategory: (
+    id: string,
+    input: Pick<Category, 'name' | 'kind' | 'color' | 'icon' | 'description'>
+  ) => Promise<void>;
+  archiveCategory: (id: string) => Promise<void>;
+  unarchiveCategory: (id: string) => Promise<void>;
+  deleteCategory: (id: string) => Promise<{ ok: boolean; error?: string; inUse?: boolean }>;
   seedStarterCategories: () => Promise<void>;
   addBudget: (input: Omit<Budget, 'id' | 'workspaceId'>) => Promise<void>;
   addRecurring: (input: Omit<RecurringRule, 'id' | 'workspaceId' | 'isActive'>) => Promise<void>;
@@ -360,7 +369,12 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (input.type === 'expense' || input.type === 'transfer' || input.type === 'owner_withdrawal') {
+      if (
+        input.type === 'expense' ||
+        input.type === 'transfer' ||
+        input.type === 'investment' ||
+        input.type === 'owner_withdrawal'
+      ) {
         const balances = calculateAccountBalances(wsAccounts, wsTxs);
         const check = canWithdrawFromAccount(sourceAcc, balances[sourceAcc.id] ?? 0, amountCents);
         if (!check.allowed) {
@@ -461,11 +475,31 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateAccount = useCallback(
-    async (id: string, input: Pick<Account, 'name' | 'kind' | 'openingBalance' | 'allowNegative' | 'color'>) => {
+    async (
+      id: string,
+      input: Pick<Account, 'name' | 'kind' | 'openingBalance' | 'allowNegative' | 'color' | 'icon' | 'description'>
+    ) => {
       const wsId = state.activeWorkspaceId;
       await syncCloud('account.update', { id, ...input }, wsId);
       await loadCloudState();
       showToast(`Rekening "${input.name}" diperbarui.`);
+    },
+    [state.activeWorkspaceId, syncCloud, loadCloudState, showToast]
+  );
+
+  const archiveAccount = useCallback(
+    async (id: string): Promise<{ ok: boolean; error?: string }> => {
+      const wsId = state.activeWorkspaceId;
+      try {
+        await syncCloud('account.archive', { id }, wsId);
+        await loadCloudState();
+        showToast('Rekening diarsipkan — riwayat transaksi tetap utuh.');
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal mengarsipkan rekening.';
+        showToast(msg, 'error');
+        return { ok: false, error: msg };
+      }
     },
     [state.activeWorkspaceId, syncCloud, loadCloudState, showToast]
   );
@@ -520,30 +554,78 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
   const addCategory = useCallback(
     async (input: Omit<Category, 'id' | 'workspaceId' | 'sortOrder'>): Promise<Category | null> => {
       const wsId = state.activeWorkspaceId;
-      const res = await syncCloud('category.create', input as Record<string, unknown>, wsId);
-      await loadCloudState();
-      showToast(`Kategori "${input.name}" ditambahkan.`);
-      return (res?.data as Category) || null;
+      try {
+        const res = await syncCloud('category.create', input as Record<string, unknown>, wsId);
+        await loadCloudState();
+        showToast(`Kategori "${input.name}" ditambahkan.`);
+        return (res?.data as Category) || null;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal menambah kategori.', 'error');
+        return null;
+      }
     },
     [state.activeWorkspaceId, syncCloud, loadCloudState, showToast]
   );
 
   const updateCategory = useCallback(
-    async (id: string, input: Pick<Category, 'name' | 'kind' | 'color'>) => {
+    async (
+      id: string,
+      input: Pick<Category, 'name' | 'kind' | 'color' | 'icon' | 'description'>
+    ) => {
       const wsId = state.activeWorkspaceId;
-      await syncCloud('category.update', { id, ...input }, wsId);
-      await loadCloudState();
-      showToast(`Kategori "${input.name}" diperbarui.`);
+      try {
+        await syncCloud('category.update', { id, ...input }, wsId);
+        await loadCloudState();
+        showToast(`Kategori "${input.name}" diperbarui.`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memperbarui kategori.', 'error');
+      }
+    },
+    [state.activeWorkspaceId, syncCloud, loadCloudState, showToast]
+  );
+
+  const archiveCategory = useCallback(
+    async (id: string) => {
+      const wsId = state.activeWorkspaceId;
+      try {
+        await syncCloud('category.archive', { id }, wsId);
+        await loadCloudState();
+        showToast('Kategori diarsipkan. Transaksi lama tetap tampil.');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal mengarsipkan kategori.', 'error');
+      }
+    },
+    [state.activeWorkspaceId, syncCloud, loadCloudState, showToast]
+  );
+
+  const unarchiveCategory = useCallback(
+    async (id: string) => {
+      const wsId = state.activeWorkspaceId;
+      try {
+        await syncCloud('category.unarchive', { id }, wsId);
+        await loadCloudState();
+        showToast('Kategori dipulihkan.');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Gagal memulihkan kategori.', 'error');
+      }
     },
     [state.activeWorkspaceId, syncCloud, loadCloudState, showToast]
   );
 
   const deleteCategory = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<{ ok: boolean; error?: string; inUse?: boolean }> => {
       const wsId = state.activeWorkspaceId;
-      await syncCloud('category.delete', { id }, wsId);
-      await loadCloudState();
-      showToast('Kategori dihapus.');
+      try {
+        await syncCloud('category.delete', { id }, wsId);
+        await loadCloudState();
+        showToast('Kategori dihapus.');
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menghapus kategori.';
+        const inUse = msg.toLowerCase().includes('dipakai');
+        showToast(msg, 'error');
+        return { ok: false, error: msg, inUse };
+      }
     },
     [state.activeWorkspaceId, syncCloud, loadCloudState, showToast]
   );
@@ -821,12 +903,15 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
         deleteTransaction,
         addAccount,
         updateAccount,
+        archiveAccount,
         deleteAccount,
         addOtherAsset,
         updateOtherAsset,
         deleteOtherAsset,
         addCategory,
         updateCategory,
+        archiveCategory,
+        unarchiveCategory,
         deleteCategory,
         seedStarterCategories,
         addBudget,

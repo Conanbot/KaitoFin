@@ -1,6 +1,17 @@
 import type { Category, KaitoFinState } from './types';
 
 export const ADMIN_WHATSAPP_DEFAULT = '6285179564114';
+export const ADMIN_EMAIL_DEFAULT = 'kaitostoree1412@gmail.com';
+export const ADMIN_HELP_WA_MESSAGE =
+  'Halo Admin KaitoFin, saya membutuhkan bantuan terkait aplikasi KaitoFin.';
+
+export function buildAdminWhatsappUrl(
+  rawNumber = ADMIN_WHATSAPP_DEFAULT,
+  message = ADMIN_HELP_WA_MESSAGE
+): string {
+  const normalized = normalizeWhatsappNumber(rawNumber);
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+}
 
 export function getTodayJakarta(): string {
   const now = new Date();

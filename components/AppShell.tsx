@@ -233,7 +233,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => switchWorkspace('business')}
                 className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                   isBusinessView
-                    ? 'bg-[#1F8A8A] text-white shadow-sm'
+                    ? 'bg-[#177373] text-white shadow-sm'
                     : 'text-[#5E5247] hover:text-[#2A231D] dark:text-[#C7BCAE]'
                 }`}
               >
@@ -260,7 +260,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => openRecordSheet({ mode: 'manual', type: 'expense' })}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#1F8A8A] px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#176E6E] active:scale-[0.98]"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#177373] px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#125C5C] active:scale-[0.98]"
           >
             <Plus className="h-4 w-4 shrink-0" />
             {!sidebarCollapsed && <span className="whitespace-nowrap">Catat Transaksi</span>}
@@ -570,7 +570,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setFabMenuOpen((o) => !o)}
               aria-label="Catat transaksi atau scan struk"
               aria-expanded={fabMenuOpen}
-              className={`-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-[#1F8A8A] text-white shadow-[0_8px_20px_rgba(31,138,138,0.38)] transition-transform active:scale-95 ${
+              className={`-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-[#177373] text-white shadow-[0_8px_20px_rgba(23,115,115,0.38)] transition-transform active:scale-95 ${
                 fabMenuOpen ? 'rotate-45 bg-[#2A231D]' : ''
               }`}
             >

@@ -63,7 +63,7 @@ export const NL_JSON_SCHEMA = {
 
 export interface NlParseDeps {
   verifyAuth?: (req: Request) => Promise<BearerAuthResult>;
-  getProfile?: (uid: string, email: string, name?: string) => Promise<{ id: string }>;
+  getProfile?: (uid: string, email: string, name?: string, emailVerified?: boolean) => Promise<{ id: string }>;
   checkQuota?: (userId: string) => Promise<{ allowed: boolean; used: number; limit: number; unlimited: boolean }>;
   consumeQuota?: (userId: string) => Promise<{ allowed: boolean; used: number; limit: number; unlimited: boolean }>;
   invokeModel?: (params: {
@@ -146,7 +146,8 @@ export async function handleNlParsePost(req: Request, deps: NlParseDeps = {}) {
     const profile = await getProfile(
       auth.decoded.uid,
       auth.decoded.email || `${auth.decoded.uid}@kaitofin.app`,
-      auth.decoded.name
+      auth.decoded.name,
+      Boolean(auth.decoded.email_verified)
     );
 
     const quotaCheck = await checkQuota(profile.id);

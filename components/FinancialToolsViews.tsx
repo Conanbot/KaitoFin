@@ -26,7 +26,7 @@ import {
   summarizePeriodTransactions,
 } from '@/lib/finance';
 import { getTodayJakarta } from '@/lib/seed-data';
-import type { Category, Investment, InvestmentKind, RecurringFrequency } from '@/lib/types';
+import type { Category, CategoryKind, Investment, InvestmentKind, RecurringFrequency } from '@/lib/types';
 
 const PASTEL_SWATCHES = ['#FFD9B8', '#CDEEDD', '#C7EAF0', '#FFE9A8', '#F8D3DE'];
 
@@ -889,25 +889,28 @@ export function CategoriesView() {
     activeWorkspaceType,
     addCategory,
     updateCategory,
+    archiveCategory,
+    unarchiveCategory,
     deleteCategory,
-    seedStarterCategories,
   } = useKaitoFin();
   const wsId = state.activeWorkspaceId;
-  const [kindTab, setKindTab] = useState<'expense' | 'income'>('expense');
+  const [kindTab, setKindTab] = useState<CategoryKind>('expense');
   const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const [icon, setIcon] = useState('Tag');
   const [color, setColor] = useState(PASTEL_SWATCHES[0]);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [seeding, setSeeding] = useState(false);
+  const [deleteTargetCat, setDeleteTargetCat] = useState<Category | null>(null);
 
   const allWsCategories = state.categories.filter((c) => c.workspaceId === wsId);
-  const list = allWsCategories.filter((c) => c.kind === kindTab);
+  const activeList = allWsCategories.filter((c) => c.kind === kindTab && !c.archivedAt);
+  const archivedList = allWsCategories.filter((c) => c.kind === kindTab && Boolean(c.archivedAt));
 
   const startEdit = (cat: Category) => {
     setEditingCat(cat);
     setKindTab(cat.kind);
     setName(cat.name);
+    setDescription(cat.description || '');
     setIcon(cat.icon);
     setColor(cat.color);
   };
@@ -915,6 +918,7 @@ export function CategoriesView() {
   const resetForm = () => {
     setEditingCat(null);
     setName('');
+    setDescription('');
     setIcon('Tag');
     setColor(PASTEL_SWATCHES[0]);
   };
@@ -926,13 +930,24 @@ export function CategoriesView() {
       await updateCategory(editingCat.id, {
         name: name.trim(),
         kind: kindTab,
+        icon,
         color,
+        description: description.trim() || null,
       });
     } else {
-      await addCategory({ kind: kindTab, name: name.trim(), icon, color });
+      await addCategory({
+        kind: kindTab,
+        name: name.trim(),
+        icon,
+        color,
+        description: description.trim() || null,
+      });
     }
     resetForm();
   };
+
+  const usedCount = (catId: string) =>
+    state.transactions.filter((t) => t.workspaceId === wsId && t.categoryId === catId).length;
 
   return (
     <div className="space-y-5">
@@ -943,10 +958,10 @@ export function CategoriesView() {
               Kelola Kategori ({activeWorkspaceType === 'business' ? 'Usaha' : 'Personal'})
             </h2>
             <p className="mt-0.5 text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
-              Setiap akun dapat membuat, mengubah, dan menghapus kategori sendiri.
+              Kategori terisolasi per akun. Kategori yang sudah dipakai transaksi hanya dapat diarsipkan agar riwayat tetap tampil.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {editingCat && (
               <button
                 type="button"
@@ -957,42 +972,50 @@ export function CategoriesView() {
               </button>
             )}
             <div className="flex rounded-xl bg-[#F3E9D8] p-1 dark:bg-[#1E1A16]">
-              <button
-                type="button"
-                onClick={() => setKindTab('expense')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                  kindTab === 'expense'
-                    ? 'bg-[#FFFAF0] text-[#B43D36] dark:bg-[#2A2520] dark:text-[#F48A84]'
-                    : 'text-[#5E5247] dark:text-[#C7BCAE]'
-                }`}
-              >
-                Pengeluaran
-              </button>
-              <button
-                type="button"
-                onClick={() => setKindTab('income')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                  kindTab === 'income'
-                    ? 'bg-[#FFFAF0] text-[#237A4B] dark:bg-[#2A2520] dark:text-[#76E0A6]'
-                    : 'text-[#5E5247] dark:text-[#C7BCAE]'
-                }`}
-              >
-                Pemasukan
-              </button>
+              {(
+                [
+                  { id: 'expense', label: 'Pengeluaran', activeClass: 'text-[#B43D36] dark:text-[#F48A84]' },
+                  { id: 'income', label: 'Pemasukan', activeClass: 'text-[#237A4B] dark:text-[#76E0A6]' },
+                  { id: 'investment', label: 'Investasi', activeClass: 'text-[#146E6E] dark:text-[#5CD6D6]' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setKindTab(tab.id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                    kindTab === tab.id
+                      ? `bg-[#FFFAF0] shadow-xs dark:bg-[#2A2520] ${tab.activeClass}`
+                      : 'text-[#5E5247] dark:text-[#C7BCAE]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-4">
+        <form onSubmit={handleSubmit} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input
             type="text"
             required
+            aria-label="Nama kategori"
             placeholder="Nama kategori baru"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="h-11 rounded-xl border border-[#DFD2BE] bg-white px-3 text-sm text-[#2A231D] placeholder:text-[#6E6053] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
+            className="h-11 rounded-xl border border-[#DFD2BE] bg-white px-3 text-sm text-[#2A231D] placeholder:text-[#66594C] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6] dark:placeholder:text-[#ABA093]"
+          />
+          <input
+            type="text"
+            aria-label="Deskripsi kategori opsional"
+            placeholder="Deskripsi opsional"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className="h-11 rounded-xl border border-[#DFD2BE] bg-white px-3 text-sm text-[#2A231D] placeholder:text-[#66594C] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6] dark:placeholder:text-[#ABA093]"
           />
           <select
+            aria-label="Pilih ikon kategori"
             value={icon}
             onChange={(e) => setIcon(e.target.value)}
             className="h-11 rounded-xl border border-[#DFD2BE] bg-white px-3 text-sm text-[#2A231D] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
@@ -1003,60 +1026,45 @@ export function CategoriesView() {
               </option>
             ))}
           </select>
-          <div className="flex items-center gap-2 px-1">
-            {PASTEL_SWATCHES.map((sw) => (
-              <button
-                key={sw}
-                type="button"
-                aria-label={`Pilih warna ${sw}`}
-                onClick={() => setColor(sw)}
-                className={`h-8 w-8 rounded-full border-2 ${
-                  color === sw ? 'border-[#1F8A8A] scale-110' : 'border-transparent'
-                }`}
-                style={{ backgroundColor: sw }}
-              />
-            ))}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {PASTEL_SWATCHES.map((sw) => (
+                <button
+                  key={sw}
+                  type="button"
+                  aria-label={`Pilih warna ${sw}`}
+                  onClick={() => setColor(sw)}
+                  className={`h-7 w-7 rounded-full border-2 ${
+                    color === sw ? 'border-[#177373] scale-110' : 'border-transparent'
+                  }`}
+                  style={{ backgroundColor: sw }}
+                />
+              ))}
+            </div>
+            <button
+              type="submit"
+              className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#177373] px-4 text-xs font-bold text-white hover:bg-[#125C5C]"
+            >
+              <Tag className="h-4 w-4" />
+              {editingCat ? 'Simpan' : 'Tambah'}
+            </button>
           </div>
-          <button
-            type="submit"
-            className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#1F8A8A] text-sm font-semibold text-white hover:bg-[#176E6E]"
-          >
-            <Tag className="h-4 w-4" />
-            {editingCat ? 'Simpan' : 'Tambah'}
-          </button>
         </form>
       </section>
 
-      {allWsCategories.length === 0 && (
+      {activeList.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-[#D8C9B2] bg-[#FFFAF0] p-6 text-center dark:border-[#3A322A] dark:bg-[#2A2520]">
           <p className="text-sm font-bold text-[#2A231D] dark:text-[#F5EFE6]">
-            Belum ada kategori di akunmu
+            Belum ada kategori{' '}
+            {kindTab === 'income' ? 'pemasukan' : kindTab === 'investment' ? 'investasi' : 'pengeluaran'}
           </p>
           <p className="mt-1 text-xs font-medium text-[#5E5247] dark:text-[#C7BCAE]">
-            Buat kategori sendiri di atas, atau isi cepat dengan daftar kategori standar Indonesia.
+            Tambahkan kategori kustom Anda sendiri melalui formulir di atas.
           </p>
-          <button
-            type="button"
-            disabled={seeding}
-            onClick={async () => {
-              setSeeding(true);
-              try {
-                await seedStarterCategories();
-              } finally {
-                setSeeding(false);
-              }
-            }}
-            className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1F8A8A] px-4 text-xs font-bold text-white hover:bg-[#176E6E] disabled:opacity-60"
-          >
-            <Sparkles className="h-4 w-4" />
-            {seeding ? 'Menambahkan...' : 'Isi Kategori Standar (Sekali Klik)'}
-          </button>
         </div>
-      )}
-
-      {list.length > 0 && (
+      ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {list.map((cat) => (
+          {activeList.map((cat) => (
             <div
               key={cat.id}
               className="flex items-center justify-between gap-2 rounded-2xl border border-[#EDE1CE] bg-[#FFFAF0] p-3.5 dark:border-[#3A322A] dark:bg-[#2A2520]"
@@ -1068,9 +1076,16 @@ export function CategoriesView() {
                 >
                   <DynamicIcon name={cat.icon} className="h-4 w-4" />
                 </span>
-                <span className="truncate text-sm font-bold text-[#2A231D] dark:text-[#F5EFE6]">
-                  {cat.name}
-                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-[#2A231D] dark:text-[#F5EFE6]">
+                    {cat.name}
+                  </p>
+                  {cat.description && (
+                    <p className="truncate text-[11px] text-[#5E5247] dark:text-[#C7BCAE]">
+                      {cat.description}
+                    </p>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -1081,30 +1096,102 @@ export function CategoriesView() {
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
-                {confirmDeleteId === cat.id ? (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await deleteCategory(cat.id);
-                      setConfirmDeleteId(null);
-                    }}
-                    className="rounded-lg bg-[#B43D36] px-2 py-1 text-[10px] font-bold text-white"
-                  >
-                    Hapus?
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(cat.id)}
-                    aria-label={`Hapus kategori ${cat.name}`}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5E5247] hover:bg-[#F3E9D8] hover:text-[#B43D36] dark:text-[#C7BCAE]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setDeleteTargetCat(cat)}
+                  aria-label={`Hapus atau arsipkan kategori ${cat.name}`}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5E5247] hover:bg-[#F3E9D8] hover:text-[#B43D36] dark:text-[#C7BCAE]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {archivedList.length > 0 && (
+        <section className="rounded-3xl border border-[#EDE1CE] bg-[#FFFAF0] p-5 dark:border-[#3A322A] dark:bg-[#2A2520]">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-[#5E5247] dark:text-[#C7BCAE]">
+            Kategori Diarsipkan ({archivedList.length})
+          </h3>
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {archivedList.map((cat) => (
+              <div
+                key={cat.id}
+                className="flex items-center justify-between gap-2 rounded-2xl border border-[#EDE1CE] bg-white/70 p-3 opacity-80 dark:border-[#3A322A] dark:bg-[#1E1A16]"
+              >
+                <span className="truncate text-xs font-bold text-[#4A4036] dark:text-[#D4C9BC]">
+                  {cat.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => unarchiveCategory(cat.id)}
+                  className="rounded-lg border border-[#177373]/40 px-2.5 py-1 text-[11px] font-bold text-[#146E6E] dark:text-[#5CD6D6]"
+                >
+                  Pulihkan
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {deleteTargetCat && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hapus atau arsipkan kategori"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-[#DFD2BE] bg-[#FFFAF0] p-6 shadow-2xl dark:border-[#3E362E] dark:bg-[#2A2520]">
+            <h3 className="font-display text-lg font-extrabold text-[#2A231D] dark:text-[#F5EFE6]">
+              Hapus Kategori: {deleteTargetCat.name}?
+            </h3>
+            {usedCount(deleteTargetCat.id) > 0 ? (
+              <div className="mt-3 rounded-2xl border border-[#177373]/30 bg-[#E6F4F6] p-3.5 text-xs font-medium text-[#143D3F] dark:bg-[#192C30] dark:text-[#B9E2E2]">
+                Kategori ini dipakai pada <strong>{usedCount(deleteTargetCat.id)} transaksi</strong>.
+                Untuk menjaga histori transaksi lama tetap tampil dengan benar, silakan{' '}
+                <strong>Arsipkan</strong> kategori ini.
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-[#4A4036] dark:text-[#D4C9BC]">
+                Kategori ini belum digunakan pada transaksi mana pun sehingga dapat dihapus langsung.
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetCat(null)}
+                className="h-10 rounded-xl border border-[#DFD2BE] bg-white px-4 text-xs font-bold text-[#2A231D] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
+              >
+                Batal
+              </button>
+              {usedCount(deleteTargetCat.id) > 0 ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await archiveCategory(deleteTargetCat.id);
+                    setDeleteTargetCat(null);
+                  }}
+                  className="h-10 rounded-xl bg-[#177373] px-4 text-xs font-bold text-white hover:bg-[#125C5C]"
+                >
+                  Arsipkan Kategori
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteCategory(deleteTargetCat.id);
+                    setDeleteTargetCat(null);
+                  }}
+                  className="h-10 rounded-xl bg-[#B43D36] px-4 text-xs font-bold text-white hover:bg-[#94312B]"
+                >
+                  Ya, Hapus
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

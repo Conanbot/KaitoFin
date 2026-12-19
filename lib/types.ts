@@ -1,10 +1,11 @@
 export type WorkspaceType = 'personal' | 'business';
 export type AccountKind = 'bank' | 'ewallet' | 'cash' | 'savings' | 'investment' | 'other';
-export type CategoryKind = 'expense' | 'income';
+export type CategoryKind = 'expense' | 'income' | 'investment';
 export type TransactionType =
   | 'expense'
   | 'income'
   | 'transfer'
+  | 'investment'
   | 'owner_contribution'
   | 'owner_withdrawal';
 export type ReimbursementStatus = 'pending' | 'settled' | null;
@@ -79,6 +80,7 @@ export interface Account {
   allowNegative: boolean;
   icon: string;
   color: string;
+  description?: string | null;
   isActive: boolean;
   sortOrder: number;
 }
@@ -90,6 +92,7 @@ export interface Category {
   name: string;
   icon: string;
   color: string;
+  description?: string | null;
   sortOrder: number;
   archivedAt?: string | null;
 }
@@ -285,8 +288,21 @@ export interface NlDraft {
   source: 'local' | 'gemini';
 }
 
+export interface PaymentRecord {
+  id: string;
+  orderId: string;
+  plan: 'pro_monthly' | 'pro_yearly';
+  grossAmount: number;
+  currency: string;
+  status: 'pending' | 'settlement' | 'deny' | 'cancel' | 'expire' | 'failure';
+  provider: string;
+  paymentType?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+}
+
 export interface KaitoFinState {
-  mode: 'demo' | 'cloud';
+  mode: 'cloud';
   profile: UserProfile;
   subscription: SubscriptionInfo;
   subscriptionRequests: SubscriptionRequestItem[];

@@ -111,7 +111,7 @@ export function calculateAccountBalances(
       if (tx.accountId in balancesCents) {
         balancesCents[tx.accountId] += amt;
       }
-    } else if (tx.type === 'expense' || tx.type === 'owner_withdrawal') {
+    } else if (tx.type === 'expense' || tx.type === 'investment' || tx.type === 'owner_withdrawal') {
       if (tx.accountId in balancesCents) {
         balancesCents[tx.accountId] -= amt;
       }
@@ -309,10 +309,12 @@ export function summarizePeriodTransactions(
 ) {
   let incomeCents = 0;
   let expenseCents = 0;
+  let investmentCents = 0;
   let ownerContributionCents = 0;
   let ownerWithdrawalCents = 0;
   const byExpenseCategory: Record<string, number> = {};
   const byIncomeCategory: Record<string, number> = {};
+  const byInvestmentCategory: Record<string, number> = {};
 
   const filtered = transactions.filter(
     (tx) => !tx.deletedAt && tx.occurredOn >= start && tx.occurredOn <= end
@@ -332,23 +334,98 @@ export function summarizePeriodTransactions(
       if (tx.categoryId) {
         byExpenseCategory[tx.categoryId] = (byExpenseCategory[tx.categoryId] ?? 0) + amt;
       }
+    } else if (tx.type === 'investment') {
+      investmentCents += amt;
+      if (tx.categoryId) {
+        byInvestmentCategory[tx.categoryId] = (byInvestmentCategory[tx.categoryId] ?? 0) + amt;
+      }
     } else if (tx.type === 'owner_contribution') {
       ownerContributionCents += amt;
     } else if (tx.type === 'owner_withdrawal') {
       ownerWithdrawalCents += amt;
     }
-    // Note: tx.type === 'transfer' NEVER affects income or expense!
+    // Note: tx.type === 'transfer', 'investment', and 'owner_*' NEVER affect income or expense!
   }
 
   return {
     incomeCents,
     expenseCents,
+    investmentCents,
     netCents: incomeCents - expenseCents,
     ownerContributionCents,
     ownerWithdrawalCents,
     byExpenseCategory,
     byIncomeCategory,
+    byInvestmentCategory,
     filteredTransactions: filtered,
+  };
+}
+
+/**
+ * Computes single-account summary, inflows/outflows, and balance evolution timeline.
+ */
+export function computeAccountSummaryAndTimeline(
+  account: Account,
+  transactions: Transaction[]
+): {
+  balanceCents: number;
+  inflowCents: number;
+  outflowCents: number;
+  accountTransactions: Transaction[];
+  timeline: Array<{ date: string; balance: number }>;
+} {
+  const relevant = transactions
+    .filter(
+      (t) => !t.deletedAt && (t.accountId === account.id || t.toAccountId === account.id)
+    )
+    .sort((a, b) =>
+      a.occurredOn === b.occurredOn
+        ? a.occurredAt.localeCompare(b.occurredAt)
+        : a.occurredOn.localeCompare(b.occurredOn)
+    );
+
+  let runningCents = parseMoneyToCents(account.openingBalance);
+  let inflowCents = 0;
+  let outflowCents = 0;
+  const byDate: Record<string, number> = {};
+
+  for (const tx of relevant) {
+    const amt = parseMoneyToCents(tx.amount);
+    if (amt <= 0) continue;
+
+    if (tx.type === 'income' || tx.type === 'owner_contribution') {
+      if (tx.accountId === account.id) {
+        runningCents += amt;
+        inflowCents += amt;
+      }
+    } else if (tx.type === 'expense' || tx.type === 'investment' || tx.type === 'owner_withdrawal') {
+      if (tx.accountId === account.id) {
+        runningCents -= amt;
+        outflowCents += amt;
+      }
+    } else if (tx.type === 'transfer') {
+      if (tx.accountId === account.id) {
+        runningCents -= amt;
+        outflowCents += amt;
+      } else if (tx.toAccountId === account.id) {
+        runningCents += amt;
+        inflowCents += amt;
+      }
+    }
+
+    byDate[tx.occurredOn] = runningCents / 100;
+  }
+
+  const timeline = Object.entries(byDate)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, balance]) => ({ date, balance }));
+
+  return {
+    balanceCents: runningCents,
+    inflowCents,
+    outflowCents,
+    accountTransactions: [...relevant].reverse(),
+    timeline,
   };
 }
 

@@ -1,9 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { Lock, ShieldCheck, Sparkles, Wallet, Waves, MessageCircle } from 'lucide-react';
 import { useKaitoFin } from './KaitoFinProvider';
-import { ADMIN_WHATSAPP_DEFAULT, formatWhatsappDisplay, normalizeWhatsappNumber } from '@/lib/seed-data';
+import {
+  ADMIN_WHATSAPP_DEFAULT,
+  buildAdminWhatsappUrl,
+  formatWhatsappDisplay,
+  normalizeWhatsappNumber,
+} from '@/lib/seed-data';
 
 export function LoginGate() {
   const { handleGoogleSignIn } = useKaitoFin();
@@ -11,9 +17,7 @@ export function LoginGate() {
 
   const adminWaNormalized = normalizeWhatsappNumber(ADMIN_WHATSAPP_DEFAULT);
   const adminWaDisplay = formatWhatsappDisplay(adminWaNormalized);
-  const waHref = `https://wa.me/${adminWaNormalized}?text=${encodeURIComponent(
-    'Halo Admin KaitoFin, saya ingin bertanya tentang penggunaan KaitoFin.'
-  )}`;
+  const waHref = buildAdminWhatsappUrl(adminWaNormalized);
 
   const onLogin = async () => {
     if (signingIn) return;
@@ -60,7 +64,7 @@ export function LoginGate() {
                 data-testid="google-login-button"
                 disabled={signingIn}
                 onClick={onLogin}
-                className="mt-6 flex min-h-[52px] w-full items-center justify-center gap-3 rounded-2xl bg-[#1F8A8A] px-5 py-3.5 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#176E6E] active:scale-[0.99] disabled:opacity-60"
+                className="mt-6 flex min-h-[52px] w-full items-center justify-center gap-3 rounded-2xl bg-[#177373] px-5 py-3.5 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#125C5C] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55"
               >
                 <Lock className="h-4 w-4 shrink-0" />
                 <span>{signingIn ? 'Menghubungkan ke Google...' : 'Masuk dengan Akun Google'}</span>
@@ -125,8 +129,31 @@ export function LoginGate() {
         </div>
       </div>
 
-      <footer className="mt-6 text-center text-xs font-medium text-[#5E5247] dark:text-[#B8ACA0]">
-        KaitoFin · Pencatatan Keuangan Personal & Bisnis · Admin WA {adminWaDisplay}
+      <footer className="mt-6 space-y-2 text-center text-xs font-medium text-[#5E5247] dark:text-[#B8ACA0]">
+        <nav
+          aria-label="Informasi publik KaitoFin"
+          className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5"
+        >
+          <Link href="/product" className="font-semibold text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Produk & Layanan
+          </Link>
+          <Link href="/pricing" className="font-semibold text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Harga
+          </Link>
+          <Link href="/terms" className="font-semibold text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Syarat & Ketentuan
+          </Link>
+          <Link href="/refund-policy" className="font-semibold text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Refund Policy
+          </Link>
+          <Link href="/privacy-policy" className="font-semibold text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Kebijakan Privasi
+          </Link>
+          <Link href="/contact" className="font-semibold text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Kontak
+          </Link>
+        </nav>
+        <p>KaitoFin · Pencatatan Keuangan Personal & Bisnis · Admin WA {adminWaDisplay}</p>
       </footer>
     </div>
   );

@@ -915,4 +915,6 @@ test('Admin access: restricted strictly to kaitostoree1412@gmail.com by default'
   assert.equal(isEmailAdmin('random.user@gmail.com', ''), false);
   assert.equal(isEmailAdmin('custom.admin@example.com', 'custom.admin@example.com'), true);
   assert.equal(isEmailAdmin('kaitostoree1412@gmail.com', 'custom.admin@example.com'), false);
+  // Unverified email must never gain superadmin access
+  assert.equal(isEmailAdmin('kaitostoree1412@gmail.com', '', false), false);
 });

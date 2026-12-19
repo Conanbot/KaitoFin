@@ -117,6 +117,7 @@ export const accounts = pgTable(
     allowNegative: boolean('allow_negative').notNull().default(false),
     icon: text('icon').notNull().default('Wallet'),
     color: text('color').notNull().default('#C7EAF0'),
+    description: text('description'),
     isActive: boolean('is_active').notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -131,10 +132,11 @@ export const categories = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    kind: text('kind').notNull(), // 'expense' | 'income'
+    kind: text('kind').notNull(), // 'expense' | 'income' | 'investment'
     name: text('name').notNull(),
     icon: text('icon').notNull().default('Tag'),
     color: text('color').notNull().default('#FFD9B8'),
+    description: text('description'),
     sortOrder: integer('sort_order').notNull().default(0),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -168,7 +170,7 @@ export const transactions = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    type: text('type').notNull(), // 'expense' | 'income' | 'transfer' | 'owner_contribution' | 'owner_withdrawal'
+    type: text('type').notNull(), // 'expense' | 'income' | 'transfer' | 'investment' | 'owner_contribution' | 'owner_withdrawal'
     amount: numeric('amount', { precision: 19, scale: 2 }).notNull(),
     accountId: uuid('account_id')
       .notNull()
@@ -194,6 +196,8 @@ export const transactions = pgTable(
   (table) => [
     index('tx_workspace_date_idx').on(table.workspaceId, table.occurredOn),
     index('tx_workspace_account_idx').on(table.workspaceId, table.accountId),
+    index('tx_workspace_to_account_idx').on(table.workspaceId, table.toAccountId),
+    index('tx_workspace_category_idx').on(table.workspaceId, table.categoryId),
     uniqueIndex('tx_workspace_idempotency_uidx').on(table.workspaceId, table.idempotencyKey),
   ]
 );
@@ -432,6 +436,35 @@ export const auditLogs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('audit_logs_workspace_idx').on(table.workspaceId, table.createdAt)]
+);
+
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    orderId: text('order_id').notNull().unique(),
+    plan: text('plan').notNull(), // 'pro_monthly' | 'pro_yearly'
+    grossAmount: integer('gross_amount').notNull(), // Integer IDR (no float)
+    currency: text('currency').notNull().default('IDR'),
+    status: text('status').notNull().default('pending'), // 'pending' | 'settlement' | 'deny' | 'cancel' | 'expire' | 'failure'
+    provider: text('provider').notNull().default('midtrans'),
+    snapToken: text('snap_token'),
+    midtransTransactionId: text('midtrans_transaction_id'),
+    paymentType: text('payment_type'),
+    fraudStatus: text('fraud_status'),
+    rawNotification: jsonb('raw_notification'),
+    idempotencyKey: text('idempotency_key').unique(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('payments_user_created_idx').on(table.userId, table.createdAt),
+    index('payments_status_idx').on(table.status),
+  ]
 );
 
 export const appSettings = pgTable('app_settings', {

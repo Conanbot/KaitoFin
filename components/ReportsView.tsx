@@ -148,7 +148,7 @@ export function ReportsView() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="flex h-10 items-center gap-1.5 rounded-xl bg-[#1F8A8A] px-4 text-xs font-semibold text-white hover:bg-[#176E6E] whitespace-nowrap"
+            className="flex h-10 items-center gap-1.5 rounded-xl bg-[#177373] px-4 text-xs font-semibold text-white hover:bg-[#125C5C] whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
@@ -248,9 +248,12 @@ export function ReportsView() {
               <ResponsiveContainer width="100%" height={256}>
                 <BarChart data={monthlyTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#D7C7B2" opacity={0.6} />
-                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#5E5247' }} />
+                  <XAxis
+                    dataKey="month"
+                    tick={{ fontSize: 12, fill: state.profile.darkMode ? '#D4C9BC' : '#4A4036' }}
+                  />
                   <YAxis
-                    tick={{ fontSize: 11, fill: '#5E5247' }}
+                    tick={{ fontSize: 11, fill: state.profile.darkMode ? '#D4C9BC' : '#4A4036' }}
                     tickFormatter={(v) => formatMoney(Number(v), { compact: true, hideAmounts: hide })}
                   />
                   <Tooltip

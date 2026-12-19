@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   Calendar,
+  CreditCard,
   Crown,
   Eye,
   LogOut,
@@ -13,7 +15,11 @@ import {
 } from 'lucide-react';
 import { useKaitoFin } from './KaitoFinProvider';
 import { formatMoney } from '@/lib/finance';
-import { formatWhatsappDisplay, normalizeWhatsappNumber } from '@/lib/seed-data';
+import {
+  buildAdminWhatsappUrl,
+  formatWhatsappDisplay,
+  normalizeWhatsappNumber,
+} from '@/lib/seed-data';
 
 export function SettingsView() {
   const {
@@ -270,17 +276,29 @@ export function SettingsView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {state.appSettings.midtrans_enabled && (
+                <Link
+                  href={`/checkout?plan=${selectedPlan}`}
+                  className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-semibold text-white hover:bg-[#125C5C]"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  Bayar di Website (Midtrans)
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={handleRequestUpgrade}
-                className="flex h-11 items-center gap-2 rounded-xl bg-[#1F8A8A] px-5 text-sm font-semibold text-white hover:bg-[#176E6E]"
+                className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-semibold text-white hover:bg-[#125C5C]"
               >
                 <MessageCircle className="h-4 w-4" />
                 Ajukan Upgrade via WhatsApp
               </button>
-              <span className="text-xs font-semibold text-[#5E5247] dark:text-[#D2C5B6]">
-                WhatsApp Admin: {adminWaDisplay}
-              </span>
+              <Link
+                href="/payment/status"
+                className="text-xs font-bold text-[#146E6E] underline dark:text-[#5CD6D6]"
+              >
+                Riwayat Pembayaran
+              </Link>
             </div>
 
             {latestRequestCode && (
@@ -304,6 +322,49 @@ export function SettingsView() {
             )}
           </div>
         )}
+      </section>
+
+      {/* Help & Official Contact */}
+      <section className="rounded-3xl border border-[#EDE1CE] bg-[#FFFAF0] p-5 space-y-3 dark:border-[#3A322A] dark:bg-[#2A2520]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-sm font-bold text-[#2A231D] dark:text-[#F3E9D8]">
+              Bantuan & Hubungi Admin
+            </h2>
+            <p className="text-xs text-[#5E5247] dark:text-[#D2C5B6]">
+              WhatsApp resmi: {adminWaDisplay} · Hubungi kami jika membutuhkan bantuan.
+            </p>
+          </div>
+          <a
+            href={buildAdminWhatsappUrl(adminWaNormalized)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#177373] px-4 text-xs font-bold text-white hover:bg-[#125C5C]"
+          >
+            <MessageCircle className="h-4 w-4" />
+            Hubungi Admin
+          </a>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-[#F0E6D6] pt-3 text-xs font-semibold dark:border-[#342E28]">
+          <Link href="/product" className="text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Produk & Layanan
+          </Link>
+          <Link href="/pricing" className="text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Harga Paket
+          </Link>
+          <Link href="/terms" className="text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Syarat & Ketentuan
+          </Link>
+          <Link href="/refund-policy" className="text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Refund Policy
+          </Link>
+          <Link href="/privacy-policy" className="text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Kebijakan Privasi
+          </Link>
+          <Link href="/contact" className="text-[#146E6E] hover:underline dark:text-[#5CD6D6]">
+            Kontak
+          </Link>
+        </div>
       </section>
 
       {/* Privacy & Data Isolation */}

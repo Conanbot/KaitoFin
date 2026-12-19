@@ -5,12 +5,12 @@ import type { KaitoFinState } from '@/lib/types';
 
 export interface BootstrapDeps {
   verifyAuth: (req: Request) => Promise<BearerAuthResult>;
-  loadState: (uid: string, email: string, name?: string) => Promise<KaitoFinState>;
+  loadState: (uid: string, email: string, name?: string, emailVerified?: boolean) => Promise<KaitoFinState>;
 }
 
 const defaultDeps: BootstrapDeps = {
   verifyAuth: (req) => verifyBearerDetailed(req),
-  loadState: (uid, email, name) => loadFullUserState(uid, email, name),
+  loadState: (uid, email, name, emailVerified) => loadFullUserState(uid, email, name, emailVerified),
 };
 
 export async function handleBootstrapGet(req: Request, deps: BootstrapDeps = defaultDeps) {
@@ -37,7 +37,8 @@ export async function handleBootstrapGet(req: Request, deps: BootstrapDeps = def
     const state = await deps.loadState(
       decoded.uid,
       decoded.email || `${decoded.uid}@kaitofin.app`,
-      decoded.name
+      decoded.name,
+      Boolean(decoded.email_verified)
     );
     return NextResponse.json(
       { data: state },

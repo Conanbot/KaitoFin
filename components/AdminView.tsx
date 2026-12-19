@@ -12,6 +12,7 @@ export function AdminView() {
   const [yearlyPrice, setYearlyPrice] = useState(String(state.appSettings.plan_prices.pro_yearly));
   const [waNumber, setWaNumber] = useState(state.appSettings.admin_whatsapp);
   const [freeLimit, setFreeLimit] = useState(String(state.appSettings.free_ai_daily_limit));
+  const [midtransEnabled, setMidtransEnabled] = useState(Boolean(state.appSettings.midtrans_enabled));
 
   if (!state.profile.isAdmin) {
     return (
@@ -102,6 +103,7 @@ export function AdminView() {
               },
               admin_whatsapp: normalizedWa,
               free_ai_daily_limit: Math.max(1, Number(freeLimit) || 5),
+              midtrans_enabled: midtransEnabled,
             });
           }}
           className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2"
@@ -156,10 +158,19 @@ export function AdminView() {
               className="h-10 w-full rounded-xl border border-[#DFD2BE] bg-white px-3 font-mono text-sm text-[#2A231D] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F3E9D8]"
             />
           </div>
+          <label className="sm:col-span-2 flex items-center gap-2.5 rounded-xl border border-[#EDE1CE] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#2A231D] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F3E9D8]">
+            <input
+              type="checkbox"
+              checked={midtransEnabled}
+              onChange={(e) => setMidtransEnabled(e.target.checked)}
+              className="accent-[#177373]"
+            />
+            Aktifkan pembayaran online Midtrans Snap Embedded (pastikan Server Key & Client Key sudah terpasang di server)
+          </label>
           <div className="sm:col-span-2">
             <button
               type="submit"
-              className="h-11 rounded-xl bg-[#1F8A8A] px-5 text-xs font-bold text-white hover:bg-[#176E6E]"
+              className="h-11 rounded-xl bg-[#177373] px-5 text-xs font-bold text-white hover:bg-[#125C5C]"
             >
               Simpan Pengaturan Aplikasi
             </button>

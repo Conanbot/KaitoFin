@@ -7,7 +7,6 @@ import {
   appSettings,
   auditLogs,
   budgets,
-  businessProfiles,
   categories,
   customers,
   financialGoals,
@@ -19,18 +18,46 @@ import {
   profiles,
   recurringRules,
   subscriptionRequests,
-  subscriptions,
   transactions,
   transactionTemplates,
-  workspaces,
 } from '@/src/db/schema.ts';
 import { verifyBearerDetailed } from '@/src/lib/auth-server.ts';
 import {
+  activateOrExtendProSubscriptionTx,
   confirmRecurringRuleAtomic,
   getOrCreateProfile,
+  getPublicPricingConfig,
   verifyWorkspaceOwnership,
 } from '@/src/db/service.ts';
+import { calculateAccountBalances, formatMoney } from '@/lib/finance';
 import { getTodayJakarta, normalizeWhatsappNumber } from '@/lib/seed-data';
+import type { Account, Transaction } from '@/lib/types';
+
+const ALLOWED_ACCOUNT_KINDS = ['bank', 'ewallet', 'cash', 'savings', 'investment', 'other'] as const;
+const ALLOWED_CATEGORY_KINDS = ['expense', 'income', 'investment'] as const;
+
+const adminSettingsSchema = z
+  .object({
+    plan_prices: z
+      .object({
+        pro_monthly: z.number().int().positive(),
+        pro_yearly: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
+    admin_whatsapp: z
+      .union([z.string().min(6).max(25), z.object({ number: z.string().min(6).max(25) }).strict()])
+      .optional(),
+    wa_message_template: z.string().min(5).max(500).optional(),
+    free_ai_daily_limit: z.number().int().min(1).max(100).optional(),
+    midtrans_enabled: z.boolean().optional(),
+  })
+  .strict();
+
+function normalizeKind<T extends readonly string[]>(value: unknown, allowed: T, fallback: T[number]): T[number] {
+  const s = String(value || '');
+  return (allowed as readonly string[]).includes(s) ? (s as T[number]) : fallback;
+}
 
 const actionSchema = z.object({
   action: z.string(),
@@ -68,7 +95,8 @@ export async function POST(req: Request) {
     const profile = await getOrCreateProfile(
       decoded.uid,
       decoded.email || `${decoded.uid}@kaitofin.app`,
-      decoded.name
+      decoded.name,
+      Boolean(decoded.email_verified)
     );
 
     if (action === 'profile.update') {
@@ -92,7 +120,9 @@ export async function POST(req: Request) {
 
     if (action === 'subscription.request') {
       const plan = payload.plan === 'pro_yearly' ? 'pro_yearly' : 'pro_monthly';
-      const priceQuoted = plan === 'pro_yearly' ? '149000.00' : '14900.00';
+      const pricing = await getPublicPricingConfig();
+      const amount = plan === 'pro_yearly' ? pricing.planPrices.pro_yearly : pricing.planPrices.pro_monthly;
+      const priceQuoted = `${amount}.00`;
       const code = `KF-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
       const inserted = await db
         .insert(subscriptionRequests)
@@ -102,7 +132,7 @@ export async function POST(req: Request) {
           plan,
           priceQuoted,
           status: 'requested',
-          note: typeof payload.note === 'string' ? payload.note : null,
+          note: typeof payload.note === 'string' ? payload.note.slice(0, 500) : null,
         })
         .returning();
       return NextResponse.json({ data: inserted[0] }, { status: 201 });
@@ -116,7 +146,7 @@ export async function POST(req: Request) {
         );
       }
       const requestId = String(payload.requestId || '');
-      const paymentRef = String(payload.paymentRef || 'MANUAL-WA');
+      const paymentRef = String(payload.paymentRef || 'MANUAL-WA').slice(0, 120);
       const reqRows = await db
         .select()
         .from(subscriptionRequests)
@@ -132,10 +162,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ data: { alreadyActivated: true } });
       }
 
-      const months = targetReq.plan === 'pro_yearly' ? 12 : 1;
+      const plan = targetReq.plan === 'pro_yearly' ? 'pro_yearly' : 'pro_monthly';
       const now = new Date();
-      const endsAt = new Date(now);
-      endsAt.setMonth(endsAt.getMonth() + months);
 
       await db.transaction(async (tx) => {
         await tx
@@ -148,49 +176,15 @@ export async function POST(req: Request) {
           })
           .where(eq(subscriptionRequests.id, targetReq.id));
 
-        await tx
-          .update(subscriptions)
-          .set({
-            plan: 'pro',
-            billingPeriod: months === 12 ? 'yearly' : 'monthly',
-            status: 'active',
-            startsAt: now,
-            endsAt,
-            pricePaid: targetReq.priceQuoted,
-            paymentRef,
-            source: 'manual_wa',
-            grantedBy: profile.id,
-            updatedAt: now,
-          })
-          .where(eq(subscriptions.userId, targetReq.userId));
-
-        // Provision clean empty business workspace if missing (no seeded demo data)
-        const existingBiz = await tx
-          .select()
-          .from(workspaces)
-          .where(and(eq(workspaces.ownerId, targetReq.userId), eq(workspaces.type, 'business')));
-        if (existingBiz.length === 0) {
-          const [bizWs] = await tx
-            .insert(workspaces)
-            .values({
-              ownerId: targetReq.userId,
-              type: 'business',
-              name: 'Usaha Saya',
-              currency: 'IDR',
-            })
-            .returning();
-          await tx.insert(businessProfiles).values({
-            workspaceId: bizWs.id,
-            businessName: 'Usaha Saya',
-          });
-        }
-
-        await tx.insert(auditLogs).values({
-          userId: profile.id,
-          action: 'admin.activate_subscription',
-          entity: 'subscriptions',
-          entityId: targetReq.id,
-          details: { plan: targetReq.plan, paymentRef },
+        await activateOrExtendProSubscriptionTx(tx, {
+          userId: targetReq.userId,
+          plan,
+          pricePaid: targetReq.priceQuoted,
+          paymentRef,
+          source: 'manual_wa',
+          grantedBy: profile.id,
+          auditEntityId: targetReq.id,
+          auditAction: 'admin.activate_subscription',
         });
       });
 
@@ -204,22 +198,39 @@ export async function POST(req: Request) {
           { status: 403 }
         );
       }
-      for (const [k, rawValue] of Object.entries(payload)) {
-        let valueToSave = rawValue;
-        if (k === 'admin_whatsapp' && rawValue && typeof rawValue === 'object') {
-          const obj = rawValue as Record<string, unknown>;
-          if (typeof obj.number === 'string') {
-            valueToSave = { number: normalizeWhatsappNumber(obj.number) };
-          }
+      const parsedSettings = adminSettingsSchema.safeParse(payload);
+      if (!parsedSettings.success) {
+        return NextResponse.json(
+          { error: { code: 'VALIDATION_ERROR', message: 'Konfigurasi aplikasi tidak valid.' } },
+          { status: 422 }
+        );
+      }
+      const updatedKeys: string[] = [];
+      for (const [k, rawValue] of Object.entries(parsedSettings.data)) {
+        if (rawValue === undefined) continue;
+        let valueToSave: unknown = rawValue;
+        if (k === 'admin_whatsapp') {
+          const rawStr =
+            typeof rawValue === 'string'
+              ? rawValue
+              : (rawValue as { number: string }).number;
+          valueToSave = normalizeWhatsappNumber(rawStr);
         }
         await db
           .insert(appSettings)
-          .values({ key: k, value: valueToSave as Record<string, unknown>, updatedAt: new Date() })
+          .values({ key: k, value: valueToSave, updatedAt: new Date() })
           .onConflictDoUpdate({
             target: appSettings.key,
-            set: { value: valueToSave as Record<string, unknown>, updatedAt: new Date() },
+            set: { value: valueToSave, updatedAt: new Date() },
           });
+        updatedKeys.push(k);
       }
+      await db.insert(auditLogs).values({
+        userId: profile.id,
+        action: 'admin.update_settings',
+        entity: 'app_settings',
+        details: { updatedKeys },
+      });
       return NextResponse.json({ data: { ok: true } });
     }
 
@@ -239,16 +250,20 @@ export async function POST(req: Request) {
       if (!name) {
         return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Nama rekening wajib diisi.' } }, { status: 422 });
       }
+      const kind = normalizeKind(payload.kind, ALLOWED_ACCOUNT_KINDS, 'bank');
+      const description =
+        typeof payload.description === 'string' ? payload.description.trim().slice(0, 240) || null : null;
       const [created] = await db
         .insert(accounts)
         .values({
           workspaceId,
           name,
-          kind: String(payload.kind || 'bank'),
+          kind,
           openingBalance: String(payload.openingBalance || '0.00'),
           allowNegative: Boolean(payload.allowNegative ?? false),
           icon: String(payload.icon || 'Wallet'),
           color: String(payload.color || '#C7EAF0'),
+          description,
         })
         .returning();
       return NextResponse.json({ data: created }, { status: 201 });
@@ -260,14 +275,19 @@ export async function POST(req: Request) {
       if (!id || !name) {
         return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Data rekening tidak lengkap.' } }, { status: 422 });
       }
+      const kind = normalizeKind(payload.kind, ALLOWED_ACCOUNT_KINDS, 'bank');
+      const description =
+        typeof payload.description === 'string' ? payload.description.trim().slice(0, 240) || null : null;
       const updated = await db
         .update(accounts)
         .set({
           name,
-          kind: String(payload.kind || 'bank'),
+          kind,
           openingBalance: String(payload.openingBalance ?? '0.00'),
           allowNegative: Boolean(payload.allowNegative ?? false),
+          icon: payload.icon ? String(payload.icon) : undefined,
           color: payload.color ? String(payload.color) : '#C7EAF0',
+          description,
         })
         .where(and(eq(accounts.id, id), eq(accounts.workspaceId, workspaceId)))
         .returning();
@@ -277,28 +297,88 @@ export async function POST(req: Request) {
       return NextResponse.json({ data: updated[0] });
     }
 
+    if (action === 'account.archive') {
+      const id = String(payload.id || '');
+      if (!id) {
+        return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'ID rekening wajib diisi.' } }, { status: 422 });
+      }
+      const accRows = await db
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.id, id), eq(accounts.workspaceId, workspaceId)));
+      const targetAcc = accRows[0];
+      if (!targetAcc) {
+        return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Rekening tidak ditemukan.' } }, { status: 404 });
+      }
+      const activeTxs = await db
+        .select()
+        .from(transactions)
+        .where(and(eq(transactions.workspaceId, workspaceId), isNull(transactions.deletedAt)));
+      const balances = calculateAccountBalances(
+        [{ ...targetAcc, kind: targetAcc.kind as Account['kind'] }],
+        activeTxs.map((t) => ({
+          ...t,
+          type: t.type as Transaction['type'],
+          reimbursementStatus: t.reimbursementStatus as 'pending' | 'settled' | null,
+          occurredAt: t.occurredAt.toISOString(),
+          deletedAt: null,
+        }))
+      );
+      const balanceCents = balances[id] ?? 0;
+      if (balanceCents !== 0) {
+        return NextResponse.json(
+          {
+            error: {
+              code: 'ACCOUNT_HAS_BALANCE',
+              message: `Rekening masih memiliki saldo ${formatMoney((balanceCents / 100).toFixed(2))}. Pindahkan atau kosongkan saldo terlebih dahulu.`,
+            },
+          },
+          { status: 409 }
+        );
+      }
+      const [archived] = await db
+        .update(accounts)
+        .set({ isActive: false })
+        .where(and(eq(accounts.id, id), eq(accounts.workspaceId, workspaceId)))
+        .returning();
+      return NextResponse.json({ data: { archived: true, account: archived } });
+    }
+
     if (action === 'account.delete') {
       const id = String(payload.id || '');
       if (!id) {
         return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'ID rekening wajib diisi.' } }, { status: 422 });
       }
-      const activeTx = await db
-        .select({ id: transactions.id })
+      const accRows = await db
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.id, id), eq(accounts.workspaceId, workspaceId)));
+      const targetAcc = accRows[0];
+      if (!targetAcc) {
+        return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Rekening tidak ditemukan.' } }, { status: 404 });
+      }
+
+      const activeTxs = await db
+        .select()
         .from(transactions)
-        .where(
-          and(
-            eq(transactions.workspaceId, workspaceId),
-            isNull(transactions.deletedAt),
-            or(eq(transactions.accountId, id), eq(transactions.toAccountId, id))
-          )
-        )
-        .limit(1);
-      if (activeTx.length > 0) {
+        .where(and(eq(transactions.workspaceId, workspaceId), isNull(transactions.deletedAt)));
+      const balances = calculateAccountBalances(
+        [{ ...targetAcc, kind: targetAcc.kind as Account['kind'] }],
+        activeTxs.map((t) => ({
+          ...t,
+          type: t.type as Transaction['type'],
+          reimbursementStatus: t.reimbursementStatus as 'pending' | 'settled' | null,
+          occurredAt: t.occurredAt.toISOString(),
+          deletedAt: null,
+        }))
+      );
+      const balanceCents = balances[id] ?? 0;
+      if (balanceCents !== 0) {
         return NextResponse.json(
           {
             error: {
-              code: 'ACCOUNT_IN_USE',
-              message: 'Rekening masih dipakai oleh transaksi aktif. Pindahkan atau hapus transaksi terkait terlebih dahulu.',
+              code: 'ACCOUNT_HAS_BALANCE',
+              message: `Rekening masih memiliki saldo ${formatMoney((balanceCents / 100).toFixed(2))}. Pindahkan atau kosongkan saldo terlebih dahulu sebelum menghapus.`,
             },
           },
           { status: 409 }
@@ -317,15 +397,15 @@ export async function POST(req: Request) {
         .limit(1);
 
       if (anyTx.length > 0) {
-        const archived = await db
-          .update(accounts)
-          .set({ isActive: false })
-          .where(and(eq(accounts.id, id), eq(accounts.workspaceId, workspaceId)))
-          .returning();
-        if (!archived[0]) {
-          return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Rekening tidak ditemukan.' } }, { status: 404 });
-        }
-        return NextResponse.json({ data: { deleted: true, archived: true } });
+        return NextResponse.json(
+          {
+            error: {
+              code: 'ACCOUNT_IN_USE',
+              message: 'Rekening memiliki riwayat transaksi. Gunakan fitur Arsipkan agar histori transaksi tetap utuh.',
+            },
+          },
+          { status: 409 }
+        );
       }
 
       const deleted = await db
@@ -391,11 +471,19 @@ export async function POST(req: Request) {
 
     // ===== BUDGETS =====
     if (action === 'budget.create') {
+      const categoryId = String(payload.categoryId || '');
+      const catRows = await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(and(eq(categories.id, categoryId), eq(categories.workspaceId, workspaceId)));
+      if (!catRows[0]) {
+        return NextResponse.json({ error: { code: 'CATEGORY_NOT_FOUND', message: 'Kategori tidak ditemukan di workspace ini.' } }, { status: 422 });
+      }
       const [created] = await db
         .insert(budgets)
         .values({
           workspaceId,
-          categoryId: String(payload.categoryId),
+          categoryId,
           amount: String(payload.amount),
           effectiveFrom: String(payload.effectiveFrom || `${getTodayJakarta().slice(0, 7)}-01`),
           alertAtPct: Number(payload.alertAtPct || 80),
@@ -416,6 +504,26 @@ export async function POST(req: Request) {
     }
 
     if (action === 'recurring.create') {
+      const categoryId = payload.categoryId ? String(payload.categoryId) : null;
+      const accountId = payload.accountId ? String(payload.accountId) : null;
+      if (categoryId) {
+        const catRows = await db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(and(eq(categories.id, categoryId), eq(categories.workspaceId, workspaceId)));
+        if (!catRows[0]) {
+          return NextResponse.json({ error: { code: 'CATEGORY_NOT_FOUND', message: 'Kategori tidak ditemukan.' } }, { status: 422 });
+        }
+      }
+      if (accountId) {
+        const accRows = await db
+          .select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, accountId), eq(accounts.workspaceId, workspaceId)));
+        if (!accRows[0]) {
+          return NextResponse.json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Rekening tidak ditemukan.' } }, { status: 422 });
+        }
+      }
       const [created] = await db
         .insert(recurringRules)
         .values({
@@ -423,8 +531,8 @@ export async function POST(req: Request) {
           title: String(payload.title),
           type: payload.type === 'income' ? 'income' : 'expense',
           amount: String(payload.amount),
-          categoryId: payload.categoryId ? String(payload.categoryId) : null,
-          accountId: payload.accountId ? String(payload.accountId) : null,
+          categoryId,
+          accountId,
           frequency: String(payload.frequency || 'monthly'),
           nextDueOn: String(payload.nextDueOn),
         })
@@ -549,7 +657,7 @@ export async function POST(req: Request) {
       await db
         .update(investments)
         .set({ currentValue: val, updatedOn: date, history: nextHistory })
-        .where(eq(investments.id, invId));
+        .where(and(eq(investments.id, invId), eq(investments.workspaceId, workspaceId)));
       return NextResponse.json({ data: { ok: true } });
     }
 
@@ -596,6 +704,26 @@ export async function POST(req: Request) {
 
     // ===== TEMPLATES =====
     if (action === 'template.create') {
+      const categoryId = payload.categoryId ? String(payload.categoryId) : null;
+      const accountId = payload.accountId ? String(payload.accountId) : null;
+      if (categoryId) {
+        const catRows = await db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(and(eq(categories.id, categoryId), eq(categories.workspaceId, workspaceId)));
+        if (!catRows[0]) {
+          return NextResponse.json({ error: { code: 'CATEGORY_NOT_FOUND', message: 'Kategori tidak ditemukan.' } }, { status: 422 });
+        }
+      }
+      if (accountId) {
+        const accRows = await db
+          .select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.id, accountId), eq(accounts.workspaceId, workspaceId)));
+        if (!accRows[0]) {
+          return NextResponse.json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Rekening tidak ditemukan.' } }, { status: 422 });
+        }
+      }
       const [created] = await db
         .insert(transactionTemplates)
         .values({
@@ -603,8 +731,8 @@ export async function POST(req: Request) {
           name: String(payload.name),
           type: payload.type === 'income' ? 'income' : 'expense',
           amount: String(payload.amount),
-          categoryId: payload.categoryId ? String(payload.categoryId) : null,
-          accountId: payload.accountId ? String(payload.accountId) : null,
+          categoryId,
+          accountId,
           description: String(payload.description || payload.name),
         })
         .returning();
@@ -617,14 +745,28 @@ export async function POST(req: Request) {
       if (!name) {
         return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Nama kategori wajib diisi.' } }, { status: 422 });
       }
+      const kind = normalizeKind(payload.kind, ALLOWED_CATEGORY_KINDS, 'expense');
+      const existingCats = await db
+        .select({ id: categories.id, name: categories.name })
+        .from(categories)
+        .where(and(eq(categories.workspaceId, workspaceId), eq(categories.kind, kind)));
+      if (existingCats.some((c) => c.name.trim().toLowerCase() === name.toLowerCase())) {
+        return NextResponse.json(
+          { error: { code: 'DUPLICATE_CATEGORY', message: `Kategori "${name}" sudah ada pada jenis ini.` } },
+          { status: 409 }
+        );
+      }
+      const description =
+        typeof payload.description === 'string' ? payload.description.trim().slice(0, 240) || null : null;
       const [created] = await db
         .insert(categories)
         .values({
           workspaceId,
-          kind: payload.kind === 'income' ? 'income' : 'expense',
+          kind,
           name,
           icon: String(payload.icon || 'Tag'),
           color: String(payload.color || '#FFD9B8'),
+          description,
         })
         .returning();
       return NextResponse.json({ data: created }, { status: 201 });
@@ -636,12 +778,27 @@ export async function POST(req: Request) {
       if (!id || !name) {
         return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Data kategori tidak lengkap.' } }, { status: 422 });
       }
+      const kind = normalizeKind(payload.kind, ALLOWED_CATEGORY_KINDS, 'expense');
+      const existingCats = await db
+        .select({ id: categories.id, name: categories.name })
+        .from(categories)
+        .where(and(eq(categories.workspaceId, workspaceId), eq(categories.kind, kind)));
+      if (existingCats.some((c) => c.id !== id && c.name.trim().toLowerCase() === name.toLowerCase())) {
+        return NextResponse.json(
+          { error: { code: 'DUPLICATE_CATEGORY', message: `Kategori "${name}" sudah ada pada jenis ini.` } },
+          { status: 409 }
+        );
+      }
+      const description =
+        typeof payload.description === 'string' ? payload.description.trim().slice(0, 240) || null : null;
       const updated = await db
         .update(categories)
         .set({
           name,
-          kind: payload.kind === 'income' ? 'income' : 'expense',
+          kind,
+          icon: payload.icon ? String(payload.icon) : undefined,
           color: String(payload.color || '#FFD9B8'),
+          description,
         })
         .where(and(eq(categories.id, id), eq(categories.workspaceId, workspaceId)))
         .returning();
@@ -651,8 +808,51 @@ export async function POST(req: Request) {
       return NextResponse.json({ data: updated[0] });
     }
 
+    if (action === 'category.archive') {
+      const id = String(payload.id || '');
+      const [archived] = await db
+        .update(categories)
+        .set({ archivedAt: new Date() })
+        .where(and(eq(categories.id, id), eq(categories.workspaceId, workspaceId)))
+        .returning();
+      if (!archived) {
+        return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Kategori tidak ditemukan.' } }, { status: 404 });
+      }
+      return NextResponse.json({ data: { archived: true, category: archived } });
+    }
+
+    if (action === 'category.unarchive') {
+      const id = String(payload.id || '');
+      const [restored] = await db
+        .update(categories)
+        .set({ archivedAt: null })
+        .where(and(eq(categories.id, id), eq(categories.workspaceId, workspaceId)))
+        .returning();
+      if (!restored) {
+        return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Kategori tidak ditemukan.' } }, { status: 404 });
+      }
+      return NextResponse.json({ data: { archived: false, category: restored } });
+    }
+
     if (action === 'category.delete') {
       const id = String(payload.id || '');
+      const usedTx = await db
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.categoryId, id)))
+        .limit(1);
+      if (usedTx.length > 0) {
+        return NextResponse.json(
+          {
+            error: {
+              code: 'CATEGORY_IN_USE',
+              message:
+                'Kategori sudah dipakai dalam transaksi dan tidak dapat dihapus. Gunakan fitur Arsip kategori agar transaksi lama tetap tampil.',
+            },
+          },
+          { status: 409 }
+        );
+      }
       const deleted = await db
         .delete(categories)
         .where(and(eq(categories.id, id), eq(categories.workspaceId, workspaceId)))
@@ -668,6 +868,13 @@ export async function POST(req: Request) {
       const txId = String(payload.transactionId);
       const accountId = String(payload.accountId);
       const occurredOn = String(payload.occurredOn || getTodayJakarta());
+      const accRows = await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(and(eq(accounts.id, accountId), eq(accounts.workspaceId, workspaceId)));
+      if (!accRows[0]) {
+        return NextResponse.json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Rekening tidak ditemukan.' } }, { status: 422 });
+      }
       await db.transaction(async (tx) => {
         const origRows = await tx
           .select()
@@ -693,7 +900,7 @@ export async function POST(req: Request) {
         await tx
           .update(transactions)
           .set({ reimbursementStatus: 'settled', settledByTransactionId: incomeTx.id })
-          .where(eq(transactions.id, txId));
+          .where(and(eq(transactions.id, txId), eq(transactions.workspaceId, workspaceId)));
       });
       return NextResponse.json({ data: { settled: true } });
     }
@@ -728,11 +935,19 @@ export async function POST(req: Request) {
     }
 
     if (action === 'business.invoice.create') {
+      const customerId = String(payload.customerId || '');
+      const custRows = await db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(and(eq(customers.id, customerId), eq(customers.workspaceId, workspaceId)));
+      if (!custRows[0]) {
+        return NextResponse.json({ error: { code: 'CUSTOMER_NOT_FOUND', message: 'Pelanggan tidak ditemukan.' } }, { status: 422 });
+      }
       const [created] = await db
         .insert(invoices)
         .values({
           workspaceId,
-          customerId: String(payload.customerId),
+          customerId,
           number: String(payload.number),
           issuedOn: String(payload.issuedOn),
           dueOn: String(payload.dueOn),
@@ -753,6 +968,23 @@ export async function POST(req: Request) {
       const accountId = String(payload.accountId);
       const categoryId = payload.categoryId ? String(payload.categoryId) : null;
       const occurredOn = String(payload.occurredOn || getTodayJakarta());
+
+      const accRows = await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(and(eq(accounts.id, accountId), eq(accounts.workspaceId, workspaceId)));
+      if (!accRows[0]) {
+        return NextResponse.json({ error: { code: 'ACCOUNT_NOT_FOUND', message: 'Rekening tidak ditemukan.' } }, { status: 422 });
+      }
+      if (categoryId) {
+        const catRows = await db
+          .select({ id: categories.id })
+          .from(categories)
+          .where(and(eq(categories.id, categoryId), eq(categories.workspaceId, workspaceId)));
+        if (!catRows[0]) {
+          return NextResponse.json({ error: { code: 'CATEGORY_NOT_FOUND', message: 'Kategori tidak ditemukan.' } }, { status: 422 });
+        }
+      }
 
       await db.transaction(async (tx) => {
         const rows = await tx
@@ -780,7 +1012,7 @@ export async function POST(req: Request) {
         await tx
           .update(invoices)
           .set({ status: 'paid', paidTransactionId: incomeTx.id })
-          .where(eq(invoices.id, invoiceId));
+          .where(and(eq(invoices.id, invoiceId), eq(invoices.workspaceId, workspaceId)));
       });
       return NextResponse.json({ data: { paid: true } });
     }

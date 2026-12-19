@@ -7,6 +7,7 @@ import {
   calculateNetWorth,
   canWithdrawFromAccount,
   centsToDecimal,
+  computeAccountSummaryAndTimeline,
   evaluateBudgetProgress,
   evaluateNumpadExpression,
   formatMoney,
@@ -391,4 +392,32 @@ test('empty cloud state starts cleanly with zero demo data and correct Admin Wha
   assert.equal(normalizeWhatsappNumber('085179564114'), '6285179564114');
   assert.equal(normalizeWhatsappNumber('+62 851-7956-4114'), '6285179564114');
   assert.equal(formatWhatsappDisplay('6285179564114'), '0851-7956-4114');
+});
+
+test('investment transactions deduct account balance without counting as expense or income', () => {
+  const { accounts, transactions } = createFixtureLedger();
+  const invTx: Transaction = {
+    id: 'tx-inv',
+    workspaceId: 'ws-test-personal',
+    type: 'investment',
+    amount: '500000.00',
+    accountId: 'acc-seabank',
+    categoryId: 'cat-rdpu',
+    occurredAt: '2026-12-18T10:00:00Z',
+    occurredOn: '2026-12-18',
+    description: 'Beli Reksa Dana',
+  };
+  const allTxs = [...transactions, invTx];
+  const balances = calculateAccountBalances(accounts, allTxs);
+  // SeaBank was 4,300,000 before investment -> 3,800,000 after
+  assert.equal(balances['acc-seabank'], 380000000);
+
+  const summary = summarizePeriodTransactions(allTxs, '2026-12-01', '2026-12-31');
+  assert.equal(summary.incomeCents, 335000000);
+  assert.equal(summary.expenseCents, 124850000);
+  assert.equal(summary.investmentCents, 50000000);
+
+  const seabankDetail = computeAccountSummaryAndTimeline(accounts[0], allTxs);
+  assert.equal(seabankDetail.balanceCents, 380000000);
+  assert.ok(seabankDetail.timeline.length >= 2);
 });

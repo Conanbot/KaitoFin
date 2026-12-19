@@ -29,12 +29,22 @@ import {
   canWithdrawFromAccount,
   parseMoneyToCents,
 } from '../../lib/finance';
-import { ADMIN_WHATSAPP_DEFAULT, getTodayJakarta } from '../../lib/seed-data';
-import type { KaitoFinState } from '../../lib/types';
+import { ADMIN_EMAIL_DEFAULT, ADMIN_WHATSAPP_DEFAULT, getTodayJakarta } from '../../lib/seed-data';
+import type { CategoryKind, KaitoFinState } from '../../lib/types';
 
-export const DEFAULT_ADMIN_EMAIL = 'kaitostoree1412@gmail.com';
+export const DEFAULT_ADMIN_EMAIL = ADMIN_EMAIL_DEFAULT;
 
-export function isEmailAdmin(email: string, envAdminEmails = process.env.ADMIN_EMAILS): boolean {
+export const DEFAULT_PLAN_PRICES = {
+  pro_monthly: 14900,
+  pro_yearly: 149000,
+} as const;
+
+export function isEmailAdmin(
+  email: string,
+  envAdminEmails = process.env.ADMIN_EMAILS,
+  emailVerified = true
+): boolean {
+  if (!emailVerified) return false;
   const normalized = email.trim().toLowerCase();
   if (!normalized) return false;
 
@@ -50,9 +60,62 @@ export function isEmailAdmin(email: string, envAdminEmails = process.env.ADMIN_E
   return normalized === DEFAULT_ADMIN_EMAIL;
 }
 
-export async function getOrCreateProfile(uid: string, email: string, displayName?: string) {
+export async function getPublicPricingConfig(): Promise<{
+  planPrices: { pro_monthly: number; pro_yearly: number };
+  adminWhatsapp: string;
+  midtransEnabled: boolean;
+  currency: 'IDR';
+}> {
   try {
-    const adminFlag = isEmailAdmin(email);
+    if (!process.env.SQL_HOST) {
+      return {
+        planPrices: { ...DEFAULT_PLAN_PRICES },
+        adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
+        midtransEnabled: false,
+        currency: 'IDR',
+      };
+    }
+    const rows = await db.select().from(appSettings);
+    const map: Record<string, unknown> = {};
+    for (const r of rows) map[r.key] = r.value;
+    const rawPrices = map['plan_prices'] as { pro_monthly?: unknown; pro_yearly?: unknown } | undefined;
+    const monthly = Number(rawPrices?.pro_monthly);
+    const yearly = Number(rawPrices?.pro_yearly);
+    const rawWa = map['admin_whatsapp'];
+    const waValue =
+      typeof rawWa === 'string'
+        ? rawWa
+        : rawWa && typeof rawWa === 'object' && 'number' in rawWa
+          ? String((rawWa as { number?: unknown }).number || '')
+          : '';
+    return {
+      planPrices: {
+        pro_monthly: Number.isFinite(monthly) && monthly > 0 ? Math.round(monthly) : DEFAULT_PLAN_PRICES.pro_monthly,
+        pro_yearly: Number.isFinite(yearly) && yearly > 0 ? Math.round(yearly) : DEFAULT_PLAN_PRICES.pro_yearly,
+      },
+      adminWhatsapp: waValue || ADMIN_WHATSAPP_DEFAULT,
+      midtransEnabled: Boolean(map['midtrans_enabled'] ?? false),
+      currency: 'IDR',
+    };
+  } catch (error) {
+    console.error('Failed to load public pricing config, using safe defaults:', error);
+    return {
+      planPrices: { ...DEFAULT_PLAN_PRICES },
+      adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
+      midtransEnabled: false,
+      currency: 'IDR',
+    };
+  }
+}
+
+export async function getOrCreateProfile(
+  uid: string,
+  email: string,
+  displayName?: string,
+  emailVerified = false
+) {
+  try {
+    const adminFlag = isEmailAdmin(email, process.env.ADMIN_EMAILS, emailVerified);
     const existing = await db
       .insert(profiles)
       .values({
@@ -151,9 +214,111 @@ export async function verifyWorkspaceOwnership(userId: string, workspaceId: stri
   return ws;
 }
 
-export async function loadFullUserState(uid: string, email: string, displayName?: string): Promise<KaitoFinState> {
+export async function activateOrExtendProSubscriptionTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  params: {
+    userId: string;
+    plan: 'pro_monthly' | 'pro_yearly';
+    pricePaid: string;
+    paymentRef: string;
+    source: 'manual_wa' | 'midtrans' | 'admin_grant';
+    grantedBy?: string | null;
+    auditEntityId: string;
+    auditAction: string;
+  }
+) {
+  const months = params.plan === 'pro_yearly' ? 12 : 1;
+  const now = new Date();
+
+  const existingSubs = await tx
+    .select()
+    .from(subscriptions)
+    .where(eq(subscriptions.userId, params.userId))
+    .orderBy(desc(subscriptions.updatedAt));
+  const currentSub = existingSubs[0];
+
+  const baseDate =
+    currentSub?.plan === 'pro' &&
+    currentSub.status === 'active' &&
+    currentSub.endsAt &&
+    new Date(currentSub.endsAt).getTime() > now.getTime()
+      ? new Date(currentSub.endsAt)
+      : now;
+
+  const endsAt = new Date(baseDate);
+  endsAt.setMonth(endsAt.getMonth() + months);
+
+  if (currentSub) {
+    await tx
+      .update(subscriptions)
+      .set({
+        plan: 'pro',
+        billingPeriod: months === 12 ? 'yearly' : 'monthly',
+        status: 'active',
+        startsAt: currentSub.status === 'active' && currentSub.plan === 'pro' && currentSub.endsAt && new Date(currentSub.endsAt).getTime() > now.getTime() ? currentSub.startsAt : now,
+        endsAt,
+        pricePaid: params.pricePaid,
+        paymentRef: params.paymentRef,
+        source: params.source,
+        grantedBy: params.grantedBy ?? null,
+        updatedAt: now,
+      })
+      .where(eq(subscriptions.id, currentSub.id));
+  } else {
+    await tx.insert(subscriptions).values({
+      userId: params.userId,
+      plan: 'pro',
+      billingPeriod: months === 12 ? 'yearly' : 'monthly',
+      status: 'active',
+      startsAt: now,
+      endsAt,
+      pricePaid: params.pricePaid,
+      paymentRef: params.paymentRef,
+      source: params.source,
+      grantedBy: params.grantedBy ?? null,
+    });
+  }
+
+  // Provision clean empty business workspace if missing (zero seeded data)
+  const existingBiz = await tx
+    .select()
+    .from(workspaces)
+    .where(and(eq(workspaces.ownerId, params.userId), eq(workspaces.type, 'business')));
+  if (existingBiz.length === 0) {
+    const [bizWs] = await tx
+      .insert(workspaces)
+      .values({
+        ownerId: params.userId,
+        type: 'business',
+        name: 'Usaha Saya',
+        currency: 'IDR',
+      })
+      .returning();
+    await tx.insert(businessProfiles).values({
+      workspaceId: bizWs.id,
+      businessName: 'Usaha Saya',
+    });
+  }
+
+  await tx.insert(auditLogs).values({
+    userId: params.grantedBy ?? params.userId,
+    action: params.auditAction,
+    entity: 'subscriptions',
+    entityId: params.auditEntityId,
+    details: { plan: params.plan, source: params.source, paymentRef: params.paymentRef },
+  });
+
+  return { endsAt };
+}
+
+export async function loadFullUserState(
+  uid: string,
+  email: string,
+  displayName?: string,
+  emailVerified = false
+): Promise<KaitoFinState> {
   try {
-    const profile = await getOrCreateProfile(uid, email, displayName);
+    const profile = await getOrCreateProfile(uid, email, displayName, emailVerified);
     const userWorkspaces = await db
       .select()
       .from(workspaces)
@@ -241,7 +406,7 @@ export async function loadFullUserState(uid: string, email: string, displayName?
       allCategories.push(
         ...cats.map((c) => ({
           ...c,
-          kind: c.kind as 'expense' | 'income',
+          kind: c.kind as CategoryKind,
           archivedAt: c.archivedAt ? c.archivedAt.toISOString() : null,
         }))
       );
@@ -411,7 +576,7 @@ export async function loadFullUserState(uid: string, email: string, displayName?
 export async function createAtomicTransaction(params: {
   userId: string;
   workspaceId: string;
-  type: 'expense' | 'income' | 'transfer' | 'owner_contribution' | 'owner_withdrawal';
+  type: 'expense' | 'income' | 'transfer' | 'investment' | 'owner_contribution' | 'owner_withdrawal';
   amount: string;
   accountId: string;
   toAccountId?: string | null;
@@ -424,7 +589,14 @@ export async function createAtomicTransaction(params: {
   reimbursementStatus?: 'pending' | 'settled' | null;
   idempotencyKey?: string | null;
 }) {
-  await verifyWorkspaceOwnership(params.userId, params.workspaceId);
+  const ws = await verifyWorkspaceOwnership(params.userId, params.workspaceId);
+
+  if (
+    (params.type === 'owner_contribution' || params.type === 'owner_withdrawal') &&
+    ws.type !== 'business'
+  ) {
+    throw new Error('BUSINESS_ONLY_TX_TYPE');
+  }
 
   const amountCents = parseMoneyToCents(params.amount);
   if (amountCents <= 0) throw new Error('INVALID_AMOUNT');
@@ -464,7 +636,12 @@ export async function createAtomicTransaction(params: {
       if (!catRows[0]) throw new Error('CATEGORY_NOT_FOUND');
     }
 
-    if (params.type === 'expense' || params.type === 'transfer' || params.type === 'owner_withdrawal') {
+    if (
+      params.type === 'expense' ||
+      params.type === 'transfer' ||
+      params.type === 'investment' ||
+      params.type === 'owner_withdrawal'
+    ) {
       const wsTxs = await tx
         .select()
         .from(transactions)
@@ -526,7 +703,7 @@ export async function updateAtomicTransaction(params: {
   userId: string;
   workspaceId: string;
   transactionId: string;
-  type: 'expense' | 'income' | 'transfer' | 'owner_contribution' | 'owner_withdrawal';
+  type: 'expense' | 'income' | 'transfer' | 'investment' | 'owner_contribution' | 'owner_withdrawal';
   amount: string;
   accountId: string;
   toAccountId?: string | null;
@@ -538,7 +715,14 @@ export async function updateAtomicTransaction(params: {
   paymentMethod?: string | null;
   reimbursementStatus?: 'pending' | 'settled' | null;
 }) {
-  await verifyWorkspaceOwnership(params.userId, params.workspaceId);
+  const ws = await verifyWorkspaceOwnership(params.userId, params.workspaceId);
+
+  if (
+    (params.type === 'owner_contribution' || params.type === 'owner_withdrawal') &&
+    ws.type !== 'business'
+  ) {
+    throw new Error('BUSINESS_ONLY_TX_TYPE');
+  }
 
   const amountCents = parseMoneyToCents(params.amount);
   if (amountCents <= 0) throw new Error('INVALID_AMOUNT');
@@ -684,6 +868,63 @@ export async function softDeleteAtomicTransaction(
   await verifyWorkspaceOwnership(userId, workspaceId);
 
   return db.transaction(async (tx) => {
+    const existingRows = await tx
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.id, transactionId),
+          eq(transactions.workspaceId, workspaceId),
+          isNull(transactions.deletedAt)
+        )
+      );
+    const existing = existingRows[0];
+    if (!existing) {
+      throw new Error('TX_NOT_FOUND');
+    }
+
+    // Ensure deleting an income or incoming transfer cannot push a non-negative account below 0
+    if (
+      existing.type === 'income' ||
+      existing.type === 'owner_contribution' ||
+      existing.type === 'transfer'
+    ) {
+      const wsAccounts = await tx
+        .select()
+        .from(accounts)
+        .where(eq(accounts.workspaceId, workspaceId));
+      const wsTxs = await tx
+        .select()
+        .from(transactions)
+        .where(and(eq(transactions.workspaceId, workspaceId), isNull(transactions.deletedAt)));
+
+      const typedAccounts = wsAccounts.map((a) => ({
+        ...a,
+        kind: a.kind as KaitoFinState['accounts'][number]['kind'],
+      }));
+      const remainingTxs = wsTxs
+        .filter((t) => t.id !== transactionId)
+        .map((t) => ({
+          ...t,
+          type: t.type as KaitoFinState['transactions'][number]['type'],
+          reimbursementStatus: t.reimbursementStatus as 'pending' | 'settled' | null,
+          occurredAt: t.occurredAt.toISOString(),
+          deletedAt: null,
+        }));
+      const nextBalances = calculateAccountBalances(typedAccounts, remainingTxs);
+      const affectedIds = [existing.accountId, existing.toAccountId].filter(
+        (id): id is string => Boolean(id)
+      );
+      for (const accId of affectedIds) {
+        const acc = typedAccounts.find((a) => a.id === accId);
+        if (acc && !acc.allowNegative && (nextBalances[accId] ?? 0) < 0) {
+          throw new Error(
+            `INSUFFICIENT_BALANCE:Tidak dapat menghapus transaksi ini karena saldo rekening "${acc.name}" akan menjadi negatif.`
+          );
+        }
+      }
+    }
+
     const updated = await tx
       .update(transactions)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
@@ -706,6 +947,11 @@ export async function softDeleteAtomicTransaction(
       action: 'transaction.soft_delete',
       entity: 'transactions',
       entityId: transactionId,
+      details: {
+        type: existing.type,
+        amount: existing.amount,
+        accountId: existing.accountId,
+      },
     });
     return updated[0];
   });

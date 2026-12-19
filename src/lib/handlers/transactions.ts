@@ -16,7 +16,7 @@ const positiveAmountSchema = z
 
 const baseTxFields = {
   workspaceId: z.string().uuid(),
-  type: z.enum(['expense', 'income', 'transfer', 'owner_contribution', 'owner_withdrawal']),
+  type: z.enum(['expense', 'income', 'transfer', 'investment', 'owner_contribution', 'owner_withdrawal']),
   amount: positiveAmountSchema,
   accountId: z.string().uuid(),
   toAccountId: z.string().uuid().nullable().optional(),
@@ -45,7 +45,7 @@ const updateTxSchema = z
 
 export interface TransactionsRouteDeps {
   verifyAuth: (req: Request) => Promise<BearerAuthResult>;
-  getProfile: (uid: string, email: string, name?: string) => Promise<{ id: string }>;
+  getProfile: (uid: string, email: string, name?: string, emailVerified?: boolean) => Promise<{ id: string }>;
   createTx: typeof createAtomicTransaction;
   updateTx: typeof updateAtomicTransaction;
   deleteTx: typeof softDeleteAtomicTransaction;
@@ -53,7 +53,7 @@ export interface TransactionsRouteDeps {
 
 const defaultDeps: TransactionsRouteDeps = {
   verifyAuth: (req) => verifyBearerDetailed(req),
-  getProfile: (uid, email, name) => getOrCreateProfile(uid, email, name),
+  getProfile: (uid, email, name, emailVerified) => getOrCreateProfile(uid, email, name, emailVerified),
   createTx: createAtomicTransaction,
   updateTx: updateAtomicTransaction,
   deleteTx: softDeleteAtomicTransaction,
@@ -103,6 +103,12 @@ function mapTransactionError(error: unknown, fallbackMessage: string) {
       { status: 422 }
     );
   }
+  if (msg === 'BUSINESS_ONLY_TX_TYPE') {
+    return NextResponse.json(
+      { error: { code: 'VALIDATION_ERROR', message: 'Setor modal dan prive hanya diperbolehkan di workspace Bisnis.' } },
+      { status: 422 }
+    );
+  }
   if (msg === 'TX_NOT_FOUND') {
     return NextResponse.json(
       { error: { code: 'NOT_FOUND', message: 'Transaksi tidak ditemukan.' } },
@@ -148,7 +154,8 @@ export async function handleTransactionsPost(req: Request, deps: TransactionsRou
     const profile = await deps.getProfile(
       decoded.uid,
       decoded.email || `${decoded.uid}@kaitofin.app`,
-      decoded.name
+      decoded.name,
+      Boolean(decoded.email_verified)
     );
 
     const tx = await deps.createTx({
@@ -182,7 +189,8 @@ export async function handleTransactionsPatch(req: Request, deps: TransactionsRo
     const profile = await deps.getProfile(
       decoded.uid,
       decoded.email || `${decoded.uid}@kaitofin.app`,
-      decoded.name
+      decoded.name,
+      Boolean(decoded.email_verified)
     );
 
     const { id, ...rest } = parsed.data;
@@ -220,7 +228,8 @@ export async function handleTransactionsDelete(req: Request, deps: TransactionsR
     const profile = await deps.getProfile(
       decoded.uid,
       decoded.email || `${decoded.uid}@kaitofin.app`,
-      decoded.name
+      decoded.name,
+      Boolean(decoded.email_verified)
     );
 
     await deps.deleteTx(profile.id, workspaceId, id);
