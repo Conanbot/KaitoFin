@@ -55,7 +55,7 @@ export function LoginGate() {
                   Masuk untuk mengelola keuanganmu
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-[#4A4036] dark:text-[#D4C9BC]">
-                  Akun baru dimulai bersih tanpa data contoh. Semua rekening, kategori, aset, dan transaksi tersimpan aman dan terpisah khusus untuk akun Google milikmu.
+                  Semua data tersimpan aman di Google Sheets pribadi milikmu, segera login dan kelola keuanganmu.
                 </p>
               </div>
 
