@@ -68,24 +68,17 @@ export default function ContactPage() {
 
           <div className="mt-5 flex items-start gap-3 rounded-2xl border border-[#EFE5D5] bg-white p-4 text-xs text-[#4A4036] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#D4C9BC]">
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#177373] dark:text-[#5CD6D6]" />
-            <div>
-              <p className="font-bold text-[#2A231D] dark:text-[#F5EFE6]">Brand: KaitoFin</p>
-              <p className="mt-0.5">
-                Jam operasional dukungan belum ditetapkan secara resmi — pesan email dan WhatsApp
-                akan direspons secepat mungkin pada hari kerja.
+            <div className="space-y-1">
+              <p className="font-bold text-[#2A231D] dark:text-[#F5EFE6]">
+                Brand: KaitoFin · Pengelola: Kaito Team (Pengembang Independen / Usaha Perorangan)
+              </p>
+              <p>
+                Mode operasional: <strong>Layanan digital / online (tanpa kantor fisik)</strong>.
+              </p>
+              <p>
+                Jam operasional layanan & dukungan: <strong>08.00 – 18.00 WIB</strong>.
               </p>
             </div>
-          </div>
-
-          <div className="mt-5 rounded-2xl border border-dashed border-[#C7B398] bg-[#FBF3E4]/70 p-4 text-xs text-[#4A4036] dark:border-[#52463A] dark:bg-[#1E1A16] dark:text-[#D4C9BC]">
-            <p className="font-bold text-[#2A231D] dark:text-[#F5EFE6]">
-              [Perlu Dilengkapi Pemilik Sebelum Pengajuan Midtrans]
-            </p>
-            <p className="mt-1">
-              Alamat kantor / domisili usaha, identitas badan usaha (CV/PT/Perorangan), dan jam
-              operasional tetap belum diisi. Harap lengkapi informasi resmi sebelum verifikasi
-              merchant Midtrans.
-            </p>
           </div>
         </section>
       </div>

@@ -11,7 +11,7 @@ import {
 const SECTIONS = [
   {
     title: '1. Identitas Layanan KaitoFin',
-    body: 'KaitoFin adalah layanan aplikasi web pengelolaan keuangan pribadi dan usaha kecil (Personal Finance Management) yang membantu pengguna mencatat pemasukan, pengeluaran, investasi, transfer antar rekening, dan memantau kondisi keuangan secara terintegrasi.',
+    body: 'KaitoFin adalah layanan aplikasi web pengelolaan keuangan pribadi dan usaha kecil (Personal Finance Management) yang dikelola oleh Kaito Team (pengembang independen / usaha perorangan berbasis layanan digital di Indonesia) untuk membantu pengguna mencatat pemasukan, pengeluaran, investasi, transfer antar rekening, dan memantau kondisi keuangan secara terintegrasi.',
   },
   {
     title: '2. Definisi Layanan',
@@ -99,6 +99,9 @@ export default function TermsPage() {
               <li>
                 WhatsApp: <span className="font-bold">{waDisplay}</span>
               </li>
+              <li>
+                Jam operasional: <span className="font-bold">08.00 – 18.00 WIB</span>
+              </li>
             </ul>
             <a
               href={buildAdminWhatsappUrl()}
@@ -110,16 +113,6 @@ export default function TermsPage() {
               Hubungi Admin via WhatsApp
             </a>
           </section>
-        </div>
-
-        <div className="rounded-2xl border border-dashed border-[#C7B398] bg-[#FBF3E4]/70 p-4 text-xs text-[#4A4036] dark:border-[#52463A] dark:bg-[#1E1A16] dark:text-[#D4C9BC]">
-          <p className="font-bold text-[#2A231D] dark:text-[#F5EFE6]">
-            [Perlu Dilengkapi Pemilik Sebelum Pengajuan Midtrans]
-          </p>
-          <p className="mt-1">
-            Nama lengkap badan usaha / pemilik legal, nomor induk berusaha (jika ada), dan alamat
-            korespondensi resmi belum dicantumkan di halaman ini.
-          </p>
         </div>
 
         <p className="text-xs text-[#5E5247] dark:text-[#C7BCAE]">
