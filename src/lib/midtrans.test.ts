@@ -5,6 +5,7 @@ import {
   computeMidtransSignature,
   getMidtransDiagnostics,
   normalizeMidtransStatus,
+  resolveMidtransEnabled,
   verifyMidtransSignature,
   type MidtransConfig,
 } from './midtrans.ts';
@@ -508,3 +509,119 @@ test('getMidtransDiagnostics detects sandbox fallback keys, envDisabled, and key
     }
   }
 });
+
+test('resolveMidtransEnabled enables Sandbox automatically, honors Admin Panel toggle over stale env, and keeps Production safe', () => {
+  const sandboxDiagEnvDisabled = {
+    hasServerKey: true,
+    hasClientKey: true,
+    configured: true,
+    isProduction: false,
+    mode: 'sandbox' as const,
+    envDisabled: true,
+    keyModeMismatch: false,
+  };
+  const prodDiagEnvDisabled = {
+    hasServerKey: true,
+    hasClientKey: true,
+    configured: true,
+    isProduction: true,
+    mode: 'production' as const,
+    envDisabled: true,
+    keyModeMismatch: false,
+  };
+  const unconfiguredDiag = {
+    hasServerKey: false,
+    hasClientKey: false,
+    configured: false,
+    isProduction: false,
+    mode: 'sandbox' as const,
+    envDisabled: false,
+    keyModeMismatch: false,
+  };
+
+  // Unconfigured keys can never be enabled even if DB toggle is true
+  assert.equal(resolveMidtransEnabled({ midtrans_enabled: true }, unconfiguredDiag), false);
+
+  // Sandbox mode with configured keys works even if legacy MIDTRANS_ENABLED=false is still set
+  assert.equal(resolveMidtransEnabled({}, sandboxDiagEnvDisabled), true);
+
+  // Explicit Admin Panel toggle=false disables Sandbox immediately
+  assert.equal(resolveMidtransEnabled({ midtrans_enabled: false }, sandboxDiagEnvDisabled), false);
+
+  // Explicit Admin Panel toggle=true enables Sandbox even with legacy MIDTRANS_ENABLED=false
+  assert.equal(resolveMidtransEnabled({ midtrans_enabled: true }, sandboxDiagEnvDisabled), true);
+
+  // Production mode stays disabled when MIDTRANS_ENABLED=false and no DB override exists
+  assert.equal(resolveMidtransEnabled({}, prodDiagEnvDisabled), false);
+
+  // Production mode activates when Admin Panel explicitly turns midtrans_enabled=true
+  assert.equal(resolveMidtransEnabled({ midtrans_enabled: true }, prodDiagEnvDisabled), true);
+
+  // Production mode activates when MIDTRANS_ENABLED is not false and no DB override exists
+  assert.equal(
+    resolveMidtransEnabled({}, { ...prodDiagEnvDisabled, envDisabled: false }),
+    true
+  );
+});
+
+test('Midtrans Snap endpoint creates fresh order on forceNew and replaces expired pending orders automatically', async () => {
+  const { deps, store } = createMockMidtransDeps({
+    fetchTransactionStatus: async (orderId) => {
+      if (orderId === 'KF-EXPIRED-1') {
+        return {
+          status_code: '200',
+          transaction_status: 'expire',
+          gross_amount: '14900.00',
+        };
+      }
+      return null;
+    },
+  });
+
+  // Seed an expired pending order in DB
+  store.push({
+    id: 'pay-exp-1',
+    userId: 'user-alice',
+    orderId: 'KF-EXPIRED-1',
+    plan: 'pro_monthly',
+    grossAmount: 14900,
+    currency: 'IDR',
+    status: 'pending',
+    provider: 'midtrans',
+    snapToken: 'tok-expired',
+    midtransTransactionId: null,
+    paymentType: 'qris',
+    paidAt: null,
+    createdAt: new Date().toISOString(),
+  });
+
+  // Request without forceNew sees Midtrans status=expire, marks old order expired, and mints fresh order
+  const freshAfterExpire = await handleMidtransSnapPost(
+    new Request('http://localhost:3000/api/v1/payments/midtrans/snap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ok' },
+      body: JSON.stringify({ plan: 'pro_monthly' }),
+    }),
+    deps
+  );
+  assert.equal(freshAfterExpire.status, 201);
+  const freshJson = await freshAfterExpire.json();
+  assert.notEqual(freshJson.data.orderId, 'KF-EXPIRED-1');
+  assert.equal(store[0].status, 'expire');
+  assert.equal(store.length, 2);
+
+  // Request with forceNew always mints a brand-new order even while the second order is still pending
+  const forcedRes = await handleMidtransSnapPost(
+    new Request('http://localhost:3000/api/v1/payments/midtrans/snap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ok' },
+      body: JSON.stringify({ plan: 'pro_monthly', forceNew: true }),
+    }),
+    deps
+  );
+  assert.equal(forcedRes.status, 201);
+  const forcedJson = await forcedRes.json();
+  assert.notEqual(forcedJson.data.orderId, freshJson.data.orderId);
+  assert.equal(store.length, 3);
+});
+

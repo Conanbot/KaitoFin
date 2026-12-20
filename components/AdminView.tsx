@@ -724,14 +724,20 @@ export function AdminView() {
               <p className="pt-1">
                 Status Akhir Checkout:{' '}
                 <strong>
-                  {serverMidtransEnabled && midStatus?.configured && !midStatus?.envDisabled
-                    ? 'Siap Digunakan'
+                  {serverMidtransEnabled && midStatus?.configured
+                    ? `Siap Digunakan (${midStatus.mode === 'production' ? 'Production' : 'Sandbox'})`
                     : 'Belum Aktif'}
                 </strong>
               </p>
-              {midStatus?.envDisabled && (
-                <p className="rounded-lg bg-[#B43D36]/15 px-2.5 py-1.5 font-semibold text-[#8C251F] dark:text-[#FFD1CE]">
-                  Peringatan: env <code>MIDTRANS_ENABLED=false</code> sedang memaksa Midtrans nonaktif di server.
+              {midStatus?.envDisabled && !serverMidtransEnabled && (
+                <p className="rounded-lg bg-[#D4AF49]/25 px-2.5 py-1.5 font-semibold text-[#5A3F00] dark:text-[#FFE9A8]">
+                  Catatan: env <code>MIDTRANS_ENABLED=false</code> terdeteksi sebagai bawaan server. Klik tombol <strong>Aktifkan Midtrans</strong> di bawah untuk mengaktifkannya langsung dari database.
+                </p>
+              )}
+              {midStatus?.envDisabled && serverMidtransEnabled && (
+                <p className="rounded-lg bg-[#177373]/15 px-2.5 py-1.5 font-medium text-[#115959] dark:text-[#8BE8E8]">
+                  Info: env <code>MIDTRANS_ENABLED=false</code> masih terpasang, namun checkout tetap aktif karena{' '}
+                  {midStatus.mode === 'sandbox' ? 'mode Sandbox / toggle Admin Panel' : 'toggle Admin Panel'} diprioritaskan.
                 </p>
               )}
               {midStatus?.keyModeMismatch && (

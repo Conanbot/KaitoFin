@@ -24,6 +24,7 @@ const snapRequestSchema = z
   .object({
     plan: z.enum(['pro_monthly', 'pro_yearly']),
     idempotencyKey: z.string().min(6).max(120).optional(),
+    forceNew: z.boolean().optional(),
   })
   .strict();
 
@@ -130,7 +131,7 @@ const defaultDeps: MidtransRouteDeps = {
     return rows[0] ? mapRow(rows[0]) : null;
   },
   findRecentPendingPayment: async (userId, plan) => {
-    const fifteenMinAgo = new Date(Date.now() - 15 * 60 * 1000);
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
     const rows = await db
       .select()
       .from(payments)
@@ -139,7 +140,7 @@ const defaultDeps: MidtransRouteDeps = {
           eq(payments.userId, userId),
           eq(payments.plan, plan),
           eq(payments.status, 'pending'),
-          gte(payments.createdAt, fifteenMinAgo)
+          gte(payments.createdAt, fiveMinAgo)
         )
       )
       .orderBy(desc(payments.createdAt))
@@ -299,14 +300,38 @@ export async function handleMidtransSnapPost(
       Boolean(decoded.email_verified)
     );
 
-    const { plan, idempotencyKey } = parsed.data;
+    const { plan, idempotencyKey, forceNew } = parsed.data;
     const grossAmount = Math.round(
       plan === 'pro_yearly' ? pricing.planPrices.pro_yearly : pricing.planPrices.pro_monthly
     );
 
-    if (idempotencyKey) {
+    const canReusePending = async (candidate: StoredPayment | null): Promise<boolean> => {
+      if (!candidate || !candidate.snapToken || candidate.status !== 'pending') return false;
+      if (candidate.grossAmount !== grossAmount) return false;
+      if (!deps.fetchTransactionStatus) return true;
+      try {
+        const remote = await deps.fetchTransactionStatus(candidate.orderId, cfg);
+        if (!remote) return true; // 404 = customer has not selected a channel inside Snap yet
+        const normalized = normalizeMidtransStatus(remote.transaction_status, remote.fraud_status);
+        if (normalized === 'pending') return true;
+        // Sync terminal remote status so stale/expired QRIS tokens are never handed back
+        await deps.applyWebhookAtomic({
+          payment: candidate,
+          nextStatus: normalized,
+          transactionId: remote.transaction_id ?? null,
+          paymentType: remote.payment_type ?? null,
+          fraudStatus: remote.fraud_status ?? null,
+          rawNotification: { source: 'snap_reuse_guard', ...remote },
+        });
+        return false;
+      } catch {
+        return true;
+      }
+    };
+
+    if (!forceNew && idempotencyKey) {
       const existingByKey = await deps.findPaymentByIdempotency(profile.id, idempotencyKey);
-      if (existingByKey && existingByKey.snapToken) {
+      if (existingByKey && (await canReusePending(existingByKey))) {
         return NextResponse.json(
           {
             data: {
@@ -324,22 +349,24 @@ export async function handleMidtransSnapPost(
       }
     }
 
-    const recentPending = await deps.findRecentPendingPayment(profile.id, plan);
-    if (recentPending && recentPending.snapToken && recentPending.grossAmount === grossAmount) {
-      return NextResponse.json(
-        {
-          data: {
-            orderId: recentPending.orderId,
-            snapToken: recentPending.snapToken,
-            grossAmount: recentPending.grossAmount,
-            currency: 'IDR',
-            clientKey: cfg.clientKey,
-            snapJsUrl: cfg.snapJsUrl,
-            reused: true,
+    if (!forceNew) {
+      const recentPending = await deps.findRecentPendingPayment(profile.id, plan);
+      if (recentPending && (await canReusePending(recentPending))) {
+        return NextResponse.json(
+          {
+            data: {
+              orderId: recentPending.orderId,
+              snapToken: recentPending.snapToken,
+              grossAmount: recentPending.grossAmount,
+              currency: 'IDR',
+              clientKey: cfg.clientKey,
+              snapJsUrl: cfg.snapJsUrl,
+              reused: true,
+            },
           },
-        },
-        { status: 200, headers: { 'Cache-Control': 'no-store' } }
-      );
+          { status: 200, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
     }
 
     const orderId = `KF-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;

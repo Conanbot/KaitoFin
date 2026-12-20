@@ -42,10 +42,22 @@ function readMidtransEnv(): { serverKey: string; clientKey: string; isProduction
   const clientKey = (
     process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ||
     process.env.MIDTRANS_CLIENT_KEY ||
-    (!isProduction ? process.env.MIDTRANS_SANDBOX_CLIENT_KEY : '') ||
+    (!isProduction
+      ? process.env.NEXT_PUBLIC_MIDTRANS_SANDBOX_CLIENT_KEY || process.env.MIDTRANS_SANDBOX_CLIENT_KEY
+      : '') ||
     ''
   ).trim();
   return { serverKey, clientKey, isProduction };
+}
+
+export function parseSettingBoolean(raw: unknown): boolean | null {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === 'true') return true;
+    if (normalized === 'false') return false;
+  }
+  return null;
 }
 
 export function getMidtransDiagnostics(): MidtransDiagnostics {
@@ -65,6 +77,27 @@ export function getMidtransDiagnostics(): MidtransDiagnostics {
     envDisabled: process.env.MIDTRANS_ENABLED === 'false',
     keyModeMismatch,
   };
+}
+
+export function resolveMidtransEnabled(
+  settingsMap: Record<string, unknown>,
+  diagnostics: MidtransDiagnostics = getMidtransDiagnostics()
+): boolean {
+  if (!diagnostics.configured) return false;
+
+  // Explicit Admin Panel toggle in database takes precedence over legacy env defaults
+  if ('midtrans_enabled' in settingsMap) {
+    const parsed = parseSettingBoolean(settingsMap['midtrans_enabled']);
+    if (parsed !== null) return parsed;
+  }
+
+  // Sandbox mode activates automatically once Sandbox keys are detected (unless disabled in Admin Panel)
+  if (!diagnostics.isProduction) {
+    return true;
+  }
+
+  // Production mode honors MIDTRANS_ENABLED=false until explicitly enabled in Admin Panel or env
+  return !diagnostics.envDisabled;
 }
 
 export function isMidtransConfigured(): boolean {

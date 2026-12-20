@@ -1,11 +1,19 @@
 import React, { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { PublicPageShell } from '@/components/PublicPageShell';
 import { CheckoutClient } from '@/components/CheckoutClient';
 import { getPublicPricingConfig } from '@/src/db/service.ts';
+import { requireAuthenticatedSession } from '@/src/lib/server-session.ts';
 
 export const dynamic = 'force-dynamic';
 
+export const metadata: Metadata = {
+  title: 'Checkout Paket Pro — KaitoFin',
+  robots: { index: false, follow: false },
+};
+
 export default async function CheckoutPage() {
+  await requireAuthenticatedSession('/checkout');
   const pricing = await getPublicPricingConfig();
   return (
     <PublicPageShell adminWhatsapp={pricing.adminWhatsapp}>

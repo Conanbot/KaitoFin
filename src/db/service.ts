@@ -30,7 +30,11 @@ import {
   parseMoneyToCents,
 } from '../../lib/finance';
 import { ADMIN_EMAIL_DEFAULT, ADMIN_WHATSAPP_DEFAULT, getTodayJakarta } from '../../lib/seed-data';
-import { getMidtransDiagnostics, isMidtransConfigured, type MidtransDiagnostics } from '../lib/midtrans.ts';
+import {
+  getMidtransDiagnostics,
+  resolveMidtransEnabled,
+  type MidtransDiagnostics,
+} from '../lib/midtrans.ts';
 import type { CategoryKind, KaitoFinState } from '../../lib/types';
 
 export const DEFAULT_ADMIN_EMAIL = ADMIN_EMAIL_DEFAULT;
@@ -61,16 +65,6 @@ export function isEmailAdmin(
   return normalized === DEFAULT_ADMIN_EMAIL;
 }
 
-function parseSettingBoolean(raw: unknown): boolean | null {
-  if (typeof raw === 'boolean') return raw;
-  if (typeof raw === 'string') {
-    const normalized = raw.trim().toLowerCase();
-    if (normalized === 'true') return true;
-    if (normalized === 'false') return false;
-  }
-  return null;
-}
-
 function parseSettingWhatsapp(raw: unknown): string {
   if (typeof raw === 'string' && raw.trim()) return raw.trim();
   if (raw && typeof raw === 'object' && 'number' in raw) {
@@ -78,15 +72,6 @@ function parseSettingWhatsapp(raw: unknown): string {
     if (num) return num;
   }
   return ADMIN_WHATSAPP_DEFAULT;
-}
-
-function resolveMidtransEnabled(settingsMap: Record<string, unknown>): boolean {
-  if (process.env.MIDTRANS_ENABLED === 'false') return false;
-  if ('midtrans_enabled' in settingsMap) {
-    const parsed = parseSettingBoolean(settingsMap['midtrans_enabled']);
-    if (parsed !== null) return parsed;
-  }
-  return isMidtransConfigured();
 }
 
 export async function getPublicPricingConfig(): Promise<{
@@ -101,19 +86,31 @@ export async function getPublicPricingConfig(): Promise<{
   const diagnostics = getMidtransDiagnostics();
   const configured = diagnostics.configured;
   const mode = diagnostics.mode;
+  const fallback = {
+    planPrices: { ...DEFAULT_PLAN_PRICES },
+    adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
+    midtransEnabled: resolveMidtransEnabled({}, diagnostics),
+    midtransConfigured: configured,
+    midtransMode: mode,
+    midtransDiagnostics: diagnostics,
+    currency: 'IDR' as const,
+  };
   try {
     if (!process.env.SQL_HOST) {
-      return {
-        planPrices: { ...DEFAULT_PLAN_PRICES },
-        adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
-        midtransEnabled: !diagnostics.envDisabled && configured,
-        midtransConfigured: configured,
-        midtransMode: mode,
-        midtransDiagnostics: diagnostics,
-        currency: 'IDR',
-      };
+      return fallback;
     }
-    const rows = await db.select().from(appSettings);
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const rows = await Promise.race([
+      db.select().from(appSettings).finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      }),
+      new Promise<null>((resolve) => {
+        timeoutHandle = setTimeout(() => resolve(null), 2500);
+      }),
+    ]);
+    if (!rows) {
+      return fallback;
+    }
     const map: Record<string, unknown> = {};
     for (const r of rows) map[r.key] = r.value;
     const rawPrices = map['plan_prices'] as { pro_monthly?: unknown; pro_yearly?: unknown } | undefined;
@@ -125,7 +122,7 @@ export async function getPublicPricingConfig(): Promise<{
         pro_yearly: Number.isFinite(yearly) && yearly > 0 ? Math.round(yearly) : DEFAULT_PLAN_PRICES.pro_yearly,
       },
       adminWhatsapp: parseSettingWhatsapp(map['admin_whatsapp']),
-      midtransEnabled: resolveMidtransEnabled(map),
+      midtransEnabled: resolveMidtransEnabled(map, diagnostics),
       midtransConfigured: configured,
       midtransMode: mode,
       midtransDiagnostics: diagnostics,
@@ -133,15 +130,7 @@ export async function getPublicPricingConfig(): Promise<{
     };
   } catch (error) {
     console.error('Failed to load public pricing config, using safe defaults:', error);
-    return {
-      planPrices: { ...DEFAULT_PLAN_PRICES },
-      adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
-      midtransEnabled: !diagnostics.envDisabled && configured,
-      midtransConfigured: configured,
-      midtransMode: mode,
-      midtransDiagnostics: diagnostics,
-      currency: 'IDR',
-    };
+    return fallback;
   }
 }
 

@@ -30,15 +30,21 @@ function loadSnapScript(src: string, clientKey: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>('script[data-midtrans-snap="true"]');
     if (existing) {
-      if (window.snap) {
-        resolve();
+      const sameSrc = existing.getAttribute('src') === src;
+      const sameKey = existing.getAttribute('data-client-key') === clientKey;
+      if (sameSrc && sameKey) {
+        if (window.snap) {
+          resolve();
+          return;
+        }
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error('Gagal memuat Midtrans Snap JS.')), {
+          once: true,
+        });
         return;
       }
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Gagal memuat Midtrans Snap JS.')), {
-        once: true,
-      });
-      return;
+      existing.remove();
+      delete window.snap;
     }
     const script = document.createElement('script');
     script.src = src;
@@ -89,13 +95,13 @@ export function CheckoutClient({
   const currentAmount =
     selectedPlan === 'pro_yearly' ? planPrices.pro_yearly : planPrices.pro_monthly;
 
-  const startEmbeddedCheckout = async () => {
+  const startEmbeddedCheckout = async (forceNew = false) => {
     if (!user) return;
     setLoading(true);
     setErrorMsg(null);
     setEmbedded(false);
 
-    if (!idempotencyRef.current) {
+    if (forceNew || !idempotencyRef.current) {
       idempotencyRef.current = `chk-${selectedPlan}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
 
@@ -107,6 +113,7 @@ export function CheckoutClient({
           body: JSON.stringify({
             plan: selectedPlan,
             idempotencyKey: idempotencyRef.current,
+            ...(forceNew ? { forceNew: true } : {}),
           }),
         },
         user
@@ -135,8 +142,12 @@ export function CheckoutClient({
       }
 
       setEmbedded(true);
-      // Defer embed slightly so container element is painted
+      // Defer embed slightly so container element is painted and cleared before embedding
       setTimeout(() => {
+        const container = document.getElementById('midtrans-snap-container');
+        if (container) {
+          container.innerHTML = '';
+        }
         window.snap?.embed(snapToken, {
           embedId: 'midtrans-snap-container',
           onSuccess: (result) => {
@@ -201,13 +212,13 @@ export function CheckoutClient({
                 <>
                   API key Midtrans sudah terdeteksi di server, namun toggle{' '}
                   <strong>Aktifkan Midtrans</strong> di <strong>Admin Panel → Pengaturan</strong>{' '}
-                  masih nonaktif (atau env <code className="font-mono">MIDTRANS_ENABLED=false</code>).
+                  sedang dinonaktifkan.
                 </>
               )}
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Link
-                href="/"
+                href="/dashboard"
                 className="inline-flex h-9 items-center rounded-xl bg-[#177373] px-4 font-bold text-white"
               >
                 Kembali ke Dashboard
@@ -294,7 +305,7 @@ export function CheckoutClient({
                   Masuk agar paket Pro terhubung ke akun Google milikmu.
                 </p>
                 <Link
-                  href="/"
+                  href="/login?next=/checkout"
                   className="mt-3 inline-flex h-10 items-center rounded-xl bg-[#177373] px-5 text-xs font-bold text-white hover:bg-[#125C5C]"
                 >
                   Masuk dengan Google
@@ -302,24 +313,57 @@ export function CheckoutClient({
               </div>
             ) : (
               <>
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={startEmbeddedCheckout}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white transition-colors hover:bg-[#125C5C] disabled:cursor-not-allowed disabled:opacity-55"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Menyiapkan Pembayaran...
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="h-4 w-4" />
-                      Bayar Sekarang (Midtrans Snap)
-                    </>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => startEmbeddedCheckout(false)}
+                    className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white transition-colors hover:bg-[#125C5C] disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Menyiapkan Pembayaran...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="h-4 w-4" />
+                        Bayar Sekarang (Midtrans Snap)
+                      </>
+                    )}
+                  </button>
+                  {orderId && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => startEmbeddedCheckout(true)}
+                      className="flex h-12 items-center justify-center rounded-xl border border-[#DFD2BE] bg-white px-4 text-xs font-bold text-[#2A231D] transition-colors hover:bg-[#F3E9D8] disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
+                    >
+                      Buat Pesanan Baru
+                    </button>
                   )}
-                </button>
+                </div>
+
+                {midtransMode === 'sandbox' && (
+                  <div className="rounded-2xl border border-[#D4AF49]/60 bg-[#FFF8E1] p-3.5 text-[11px] leading-relaxed text-[#5A3F00] dark:border-[#6A541A] dark:bg-[#332A16] dark:text-[#FFE9A8]">
+                    <p className="font-bold">Panduan Simulasi Sandbox Midtrans</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      <li>
+                        <strong>Virtual Account (BCA/BNI/BRI/Permata)</strong>: salin nomor VA lalu
+                        bayar di <strong>simulator.sandbox.midtrans.com → Virtual Account</strong>.
+                      </li>
+                      <li>
+                        <strong>QRIS / GoPay</strong>: klik kanan gambar QR lalu pilih{' '}
+                        <em>Copy image address</em> (bukan URL halaman), tempel ke simulator sebelum
+                        15 menit. Jika QR gagal atau kedaluwarsa, klik <strong>Buat Pesanan Baru</strong>.
+                      </li>
+                      <li>
+                        Setelah sukses di simulator, klik <strong>Cek Status Pembayaran</strong> untuk
+                        sinkronisasi langsung & aktivasi paket Pro.
+                      </li>
+                    </ul>
+                  </div>
+                )}
 
                 {errorMsg && (
                   <div
@@ -351,7 +395,7 @@ export function CheckoutClient({
                 )}
                 <p className="text-center text-xs">
                   <Link
-                    href="/"
+                    href="/dashboard"
                     className="font-semibold text-[#5E5247] hover:underline dark:text-[#C7BCAE]"
                   >
                     ← Kembali ke Dashboard
