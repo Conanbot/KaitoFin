@@ -11,6 +11,7 @@ import {
 } from '@/src/db/service.ts';
 import { verifyBearerDetailed, type BearerAuthResult } from '@/src/lib/auth-server.ts';
 import {
+  fetchMidtransTransactionStatus,
   getMidtransConfig,
   isMidtransConfigured,
   normalizeMidtransStatus,
@@ -65,6 +66,7 @@ export interface MidtransRouteDeps {
   isConfigured: () => boolean;
   getConfig: typeof getMidtransConfig;
   createSnapToken: typeof requestMidtransSnapToken;
+  fetchTransactionStatus?: typeof fetchMidtransTransactionStatus;
   findPaymentByIdempotency: (userId: string, key: string) => Promise<StoredPayment | null>;
   findRecentPendingPayment: (userId: string, plan: 'pro_monthly' | 'pro_yearly') => Promise<StoredPayment | null>;
   findPaymentByOrderId: (orderId: string) => Promise<StoredPayment | null>;
@@ -118,6 +120,7 @@ const defaultDeps: MidtransRouteDeps = {
   isConfigured: isMidtransConfigured,
   getConfig: getMidtransConfig,
   createSnapToken: (params) => requestMidtransSnapToken(params),
+  fetchTransactionStatus: (orderId, config) => fetchMidtransTransactionStatus(orderId, config),
   findPaymentByIdempotency: async (userId, key) => {
     const rows = await db
       .select()
@@ -495,6 +498,34 @@ export async function handleMidtransStatusGet(
         );
       }
       selectedPayment = found;
+
+      // In Sandbox or when webhook hasn't arrived yet, verify server-to-server with Midtrans Status API
+      if (selectedPayment.status === 'pending' && deps.isConfigured()) {
+        const statusFetcher = deps.fetchTransactionStatus ?? fetchMidtransTransactionStatus;
+        try {
+          const remote = await statusFetcher(selectedPayment.orderId, deps.getConfig());
+          if (remote) {
+            const remoteAmt = Math.round(Number(remote.gross_amount));
+            if (Number.isFinite(remoteAmt) && remoteAmt === selectedPayment.grossAmount) {
+              const nextStatus = normalizeMidtransStatus(remote.transaction_status, remote.fraud_status);
+              if (nextStatus !== 'pending') {
+                await deps.applyWebhookAtomic({
+                  payment: selectedPayment,
+                  nextStatus,
+                  transactionId: remote.transaction_id ?? null,
+                  paymentType: remote.payment_type ?? null,
+                  fraudStatus: remote.fraud_status ?? null,
+                  rawNotification: { source: 'status_api_sync', ...remote },
+                });
+                const refreshed = await deps.findPaymentByOrderId(selectedPayment.orderId);
+                if (refreshed) selectedPayment = refreshed;
+              }
+            }
+          }
+        } catch (syncError) {
+          console.error('Midtrans status auto-sync skipped:', syncError);
+        }
+      }
     }
 
     const [history, subscription] = await Promise.all([

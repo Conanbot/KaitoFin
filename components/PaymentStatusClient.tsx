@@ -163,7 +163,7 @@ export function PaymentStatusClient() {
                     {STATUS_LABELS[selected.status].label}
                   </span>
                 </div>
-                <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-[#EFE5D5] pt-3 text-xs dark:border-[#342E28]">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE5D5] pt-3 text-xs dark:border-[#342E28]">
                   <span className="font-semibold text-[#4A4036] dark:text-[#D4C9BC]">
                     Nominal: <strong className="font-mono">{formatMoney(selected.grossAmount)}</strong>
                   </span>
@@ -171,6 +171,14 @@ export function PaymentStatusClient() {
                     <span className="text-[#5E5247] dark:text-[#C7BCAE]">
                       Metode: {selected.paymentType}
                     </span>
+                  )}
+                  {selected.status === 'settlement' && (
+                    <Link
+                      href="/"
+                      className="inline-flex h-8 items-center rounded-xl bg-[#177373] px-3.5 text-xs font-bold text-white hover:bg-[#125C5C]"
+                    >
+                      Kembali ke Dashboard
+                    </Link>
                   )}
                 </div>
               </div>

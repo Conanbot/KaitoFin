@@ -30,6 +30,7 @@ import {
   parseMoneyToCents,
 } from '../../lib/finance';
 import { ADMIN_EMAIL_DEFAULT, ADMIN_WHATSAPP_DEFAULT, getTodayJakarta } from '../../lib/seed-data';
+import { isMidtransConfigured } from '../lib/midtrans.ts';
 import type { CategoryKind, KaitoFinState } from '../../lib/types';
 
 export const DEFAULT_ADMIN_EMAIL = ADMIN_EMAIL_DEFAULT;
@@ -60,18 +61,33 @@ export function isEmailAdmin(
   return normalized === DEFAULT_ADMIN_EMAIL;
 }
 
+function resolveMidtransEnabled(settingsMap: Record<string, unknown>): boolean {
+  if (process.env.MIDTRANS_ENABLED === 'false') return false;
+  if ('midtrans_enabled' in settingsMap) {
+    return Boolean(settingsMap['midtrans_enabled']);
+  }
+  return isMidtransConfigured();
+}
+
 export async function getPublicPricingConfig(): Promise<{
   planPrices: { pro_monthly: number; pro_yearly: number };
   adminWhatsapp: string;
   midtransEnabled: boolean;
+  midtransConfigured: boolean;
+  midtransMode: 'sandbox' | 'production';
   currency: 'IDR';
 }> {
+  const configured = isMidtransConfigured();
+  const mode: 'sandbox' | 'production' =
+    process.env.MIDTRANS_IS_PRODUCTION === 'true' ? 'production' : 'sandbox';
   try {
     if (!process.env.SQL_HOST) {
       return {
         planPrices: { ...DEFAULT_PLAN_PRICES },
         adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
-        midtransEnabled: false,
+        midtransEnabled: process.env.MIDTRANS_ENABLED !== 'false' && configured,
+        midtransConfigured: configured,
+        midtransMode: mode,
         currency: 'IDR',
       };
     }
@@ -94,7 +110,9 @@ export async function getPublicPricingConfig(): Promise<{
         pro_yearly: Number.isFinite(yearly) && yearly > 0 ? Math.round(yearly) : DEFAULT_PLAN_PRICES.pro_yearly,
       },
       adminWhatsapp: waValue || ADMIN_WHATSAPP_DEFAULT,
-      midtransEnabled: Boolean(map['midtrans_enabled'] ?? false),
+      midtransEnabled: resolveMidtransEnabled(map),
+      midtransConfigured: configured,
+      midtransMode: mode,
       currency: 'IDR',
     };
   } catch (error) {
@@ -102,7 +120,9 @@ export async function getPublicPricingConfig(): Promise<{
     return {
       planPrices: { ...DEFAULT_PLAN_PRICES },
       adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
-      midtransEnabled: false,
+      midtransEnabled: process.env.MIDTRANS_ENABLED !== 'false' && configured,
+      midtransConfigured: configured,
+      midtransMode: mode,
       currency: 'IDR',
     };
   }
@@ -564,7 +584,7 @@ export async function loadFullUserState(
             'Halo Admin KaitoFin, saya ingin aktivasi paket {{plan}} dengan kode {{code}} untuk akun {{email}}.'
         ),
         free_ai_daily_limit: freeAiLimit,
-        midtrans_enabled: Boolean(settingsObj['midtrans_enabled'] ?? false),
+        midtrans_enabled: resolveMidtransEnabled(settingsObj),
       },
     };
   } catch (error) {

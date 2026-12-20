@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   Briefcase,
   CheckCircle2,
-  Crown,
+  CreditCard,
   FileText,
   Info,
   MessageCircle,
@@ -21,19 +22,24 @@ import {
   parseMoneyToCents,
   summarizePeriodTransactions,
 } from '@/lib/finance';
-import { formatWhatsappDisplay, getTodayJakarta, normalizeWhatsappNumber } from '@/lib/seed-data';
+import {
+  buildAdminWhatsappUrl,
+  formatWhatsappDisplay,
+  getTodayJakarta,
+  normalizeWhatsappNumber,
+} from '@/lib/seed-data';
 import type { Invoice } from '@/lib/types';
 
 export function BusinessUpgradeGate() {
-  const { state, createUpgradeRequest, setActiveView } = useKaitoFin();
+  const { state } = useKaitoFin();
+  const [selectedPlan, setSelectedPlan] = useState<'pro_monthly' | 'pro_yearly'>('pro_monthly');
   const prices = state.appSettings.plan_prices;
-  const adminWaDisplay = formatWhatsappDisplay(
-    normalizeWhatsappNumber(state.appSettings.admin_whatsapp)
-  );
+  const adminWaNormalized = normalizeWhatsappNumber(state.appSettings.admin_whatsapp);
+  const adminWaDisplay = formatWhatsappDisplay(adminWaNormalized);
 
   return (
     <div className="mx-auto max-w-2xl rounded-3xl border border-[#CFE3EE] bg-[#F7FBFD] p-6 sm:p-8 dark:border-[#253742] dark:bg-[#1C2A32]">
-      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1F8A8A] text-white">
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#177373] text-white">
         <Briefcase className="h-6 w-6" />
       </div>
       <h2 className="mt-4 font-display text-2xl font-extrabold text-[#142630] dark:text-[#EAF5FA]">
@@ -45,47 +51,75 @@ export function BusinessUpgradeGate() {
       </p>
 
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-[#CFE3EE] bg-white p-4 dark:border-[#2B404D] dark:bg-[#162026]">
+        <button
+          type="button"
+          onClick={() => setSelectedPlan('pro_monthly')}
+          className={`rounded-2xl border p-4 text-left transition-all ${
+            selectedPlan === 'pro_monthly'
+              ? 'border-[#177373] bg-[#177373]/10 ring-1 ring-[#177373]'
+              : 'border-[#CFE3EE] bg-white dark:border-[#2B404D] dark:bg-[#162026]'
+          }`}
+        >
           <p className="text-xs font-semibold text-[#2F4A58] dark:text-[#CBE0EB]">Pro Bulanan</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#142630] dark:text-white">
+          <p className="mt-1 font-mono text-2xl font-bold text-[#142630] tabular-nums dark:text-white">
             {formatMoney(prices.pro_monthly)}
             <span className="text-xs font-normal text-[#2F4A58] dark:text-[#CBE0EB]">/bulan</span>
           </p>
           <p className="mt-2 text-xs text-[#2F4A58] dark:text-[#CBE0EB]">
-            Aktivasi cepat via WhatsApp Admin ({adminWaDisplay})
+            Durasi 1 bulan · Pembayaran Midtrans (IDR)
           </p>
-        </div>
-        <div className="rounded-2xl border border-[#1F8A8A] bg-[#1F8A8A]/8 p-4">
-          <p className="text-xs font-semibold text-[#176E6E] dark:text-[#63D6D6]">
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelectedPlan('pro_yearly')}
+          className={`rounded-2xl border p-4 text-left transition-all ${
+            selectedPlan === 'pro_yearly'
+              ? 'border-[#177373] bg-[#177373]/10 ring-1 ring-[#177373]'
+              : 'border-[#CFE3EE] bg-white dark:border-[#2B404D] dark:bg-[#162026]'
+          }`}
+        >
+          <p className="text-xs font-semibold text-[#146E6E] dark:text-[#63D6D6]">
             Pro Tahunan · Hemat ± 2 Bulan
           </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#142630] dark:text-white">
+          <p className="mt-1 font-mono text-2xl font-bold text-[#142630] tabular-nums dark:text-white">
             {formatMoney(prices.pro_yearly)}
             <span className="text-xs font-normal text-[#2F4A58] dark:text-[#CBE0EB]">/tahun</span>
           </p>
           <p className="mt-2 text-xs text-[#2F4A58] dark:text-[#CBE0EB]">
-            Setara Rp12.400/bulan + AI Unlimited
+            Durasi 12 bulan · Pembayaran Midtrans (IDR)
           </p>
-        </div>
+        </button>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={async () => {
-            await createUpgradeRequest('pro_monthly');
-            setActiveView('settings');
-          }}
-          className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-semibold text-white hover:bg-[#125C5C]"
+        <Link
+          href={`/checkout?plan=${selectedPlan}`}
+          className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-bold text-white hover:bg-[#125C5C]"
         >
-          <Crown className="h-4 w-4" />
-          Ajukan Upgrade Pro via WhatsApp
-        </button>
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2F4A58] dark:text-[#CBE0EB]">
-          <MessageCircle className="h-3.5 w-3.5 text-[#1F8A8A] dark:text-[#63D6D6]" />
-          Admin WA: {adminWaDisplay}
-        </span>
+          <CreditCard className="h-4 w-4" />
+          Bayar & Aktifkan Pro (Midtrans)
+        </Link>
+        <Link
+          href="/payment/status"
+          className="text-xs font-bold text-[#146E6E] underline dark:text-[#5CD6D6]"
+        >
+          Riwayat Pembayaran
+        </Link>
       </div>
+      <p className="mt-4 flex items-center gap-1.5 text-xs font-medium text-[#2F4A58] dark:text-[#CBE0EB]">
+        <MessageCircle className="h-3.5 w-3.5 shrink-0 text-[#177373] dark:text-[#63D6D6]" />
+        <span>
+          Butuh bantuan?{' '}
+          <a
+            href={buildAdminWhatsappUrl(adminWaNormalized)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-bold text-[#146E6E] underline dark:text-[#63D6D6]"
+          >
+            Hubungi Admin WA ({adminWaDisplay})
+          </a>
+        </span>
+      </p>
     </div>
   );
 }

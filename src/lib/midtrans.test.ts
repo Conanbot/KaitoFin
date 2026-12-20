@@ -52,6 +52,8 @@ function createMockMidtransDeps(overrides: Partial<MidtransRouteDeps> = {}) {
       planPrices: { pro_monthly: 14900, pro_yearly: 149000 },
       adminWhatsapp: '6285179564114',
       midtransEnabled: true,
+      midtransConfigured: true,
+      midtransMode: 'sandbox',
       currency: 'IDR',
     }),
     isConfigured: () => true,
@@ -404,4 +406,48 @@ test('Midtrans status endpoint enforces multi-tenant ownership (Bob cannot view 
     }
   );
   assert.equal(bobRes.status, 404);
+});
+
+test('Midtrans status endpoint auto-syncs pending order via server-to-server Status API and activates Pro once', async () => {
+  const { deps, store, getActivations } = createMockMidtransDeps({
+    fetchTransactionStatus: async (orderId) => {
+      assert.equal(orderId, 'KF-SYNC-PENDING');
+      return {
+        status_code: '200',
+        transaction_status: 'settlement',
+        fraud_status: 'accept',
+        gross_amount: '14900.00',
+        transaction_id: 'mid-tx-99',
+        payment_type: 'qris',
+      };
+    },
+  });
+
+  store.push({
+    id: 'pay-sync-1',
+    userId: 'user-alice',
+    orderId: 'KF-SYNC-PENDING',
+    plan: 'pro_monthly',
+    grossAmount: 14900,
+    currency: 'IDR',
+    status: 'pending',
+    provider: 'midtrans',
+    snapToken: 'tok-sync',
+    midtransTransactionId: null,
+    paymentType: null,
+    paidAt: null,
+    createdAt: new Date().toISOString(),
+  });
+
+  const res = await handleMidtransStatusGet(
+    new Request('http://localhost:3000/api/v1/payments/midtrans/status?orderId=KF-SYNC-PENDING', {
+      headers: { Authorization: 'Bearer alice' },
+    }),
+    deps
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.data.payment.status, 'settlement');
+  assert.equal(body.data.subscription.plan, 'pro');
+  assert.equal(getActivations(), 1);
 });

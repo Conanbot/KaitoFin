@@ -180,11 +180,18 @@ export function CheckoutClient({
           <div className="mt-6 space-y-3 rounded-2xl border border-[#D4AF49] bg-[#FFF8E1] p-4 text-xs text-[#5A3F00] dark:border-[#6A541A] dark:bg-[#332A16] dark:text-[#FFE9A8]">
             <p className="font-bold">Pembayaran online Midtrans belum aktif</p>
             <p>
-              Integrasi Snap Embedded telah disiapkan di backend, tetapi flag aktivasi atau kunci
-              Midtrans belum diatur di server produksi. Silakan hubungi Admin WhatsApp resmi atau
-              kembali ke halaman harga.
+              Pastikan environment variable <code className="font-mono">MIDTRANS_SERVER_KEY</code>{' '}
+              dan <code className="font-mono">NEXT_PUBLIC_MIDTRANS_CLIENT_KEY</code> sudah terpasang
+              di server, serta opsi <strong>Aktifkan pembayaran online Midtrans Snap Embedded</strong>{' '}
+              di Admin Panel dicentang.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
+              <Link
+                href="/"
+                className="inline-flex h-9 items-center rounded-xl bg-[#177373] px-4 font-bold text-white"
+              >
+                Kembali ke Dashboard
+              </Link>
               <a
                 href={buildAdminWhatsappUrl(
                   adminWhatsapp,
@@ -192,17 +199,11 @@ export function CheckoutClient({
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#177373] px-4 font-bold text-white"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#5A3F00]/30 bg-white px-4 font-bold text-[#2A231D]"
               >
                 <MessageCircle className="h-3.5 w-3.5" />
-                Hubungi Admin WhatsApp
+                Hubungi Admin WA
               </a>
-              <Link
-                href="/pricing"
-                className="inline-flex h-9 items-center rounded-xl border border-[#5A3F00]/30 bg-white px-4 font-bold text-[#2A231D]"
-              >
-                Kembali ke Harga
-              </Link>
             </div>
           </div>
         ) : (
@@ -295,7 +296,7 @@ export function CheckoutClient({
                   ) : (
                     <>
                       <CheckCircle2 className="h-4 w-4" />
-                      Tampilkan Pembayaran Midtrans
+                      Bayar Sekarang (Midtrans Snap)
                     </>
                   )}
                 </button>
@@ -328,6 +329,14 @@ export function CheckoutClient({
                     </Link>
                   </p>
                 )}
+                <p className="text-center text-xs">
+                  <Link
+                    href="/"
+                    className="font-semibold text-[#5E5247] hover:underline dark:text-[#C7BCAE]"
+                  >
+                    ← Kembali ke Dashboard
+                  </Link>
+                </p>
               </>
             )}
           </div>

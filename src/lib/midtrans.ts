@@ -23,15 +23,17 @@ function isRealValue(val: string | undefined): val is string {
 }
 
 export function isMidtransConfigured(): boolean {
-  return (
-    isRealValue(process.env.MIDTRANS_SERVER_KEY) &&
-    isRealValue(process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY)
-  );
+  const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || process.env.MIDTRANS_CLIENT_KEY;
+  return isRealValue(process.env.MIDTRANS_SERVER_KEY) && isRealValue(clientKey);
 }
 
 export function getMidtransConfig(): MidtransConfig {
   const serverKey = (process.env.MIDTRANS_SERVER_KEY || '').trim();
-  const clientKey = (process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '').trim();
+  const clientKey = (
+    process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ||
+    process.env.MIDTRANS_CLIENT_KEY ||
+    ''
+  ).trim();
   const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
 
   return {
@@ -44,6 +46,61 @@ export function getMidtransConfig(): MidtransConfig {
     snapJsUrl: isProduction
       ? 'https://app.midtrans.com/snap/snap.js'
       : 'https://app.sandbox.midtrans.com/snap/snap.js',
+  };
+}
+
+export function getMidtransStatusApiUrl(orderId: string, isProduction: boolean): string {
+  const base = isProduction
+    ? 'https://api.midtrans.com/v2'
+    : 'https://api.sandbox.midtrans.com/v2';
+  return `${base}/${encodeURIComponent(orderId)}/status`;
+}
+
+export interface MidtransTransactionStatusResponse {
+  status_code: string;
+  transaction_status: string;
+  fraud_status?: string | null;
+  gross_amount: string;
+  transaction_id?: string | null;
+  payment_type?: string | null;
+}
+
+export async function fetchMidtransTransactionStatus(
+  orderId: string,
+  config?: MidtransConfig,
+  fetchFn: typeof fetch = fetch
+): Promise<MidtransTransactionStatusResponse | null> {
+  const cfg = config ?? getMidtransConfig();
+  if (!isRealValue(cfg.serverKey)) {
+    return null;
+  }
+
+  const url = getMidtransStatusApiUrl(orderId, cfg.isProduction);
+  const authHeader = `Basic ${Buffer.from(`${cfg.serverKey}:`).toString('base64')}`;
+  const response = await fetchFn(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: authHeader,
+    },
+  });
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  const data = (await response.json().catch(() => null)) as Partial<MidtransTransactionStatusResponse> | null;
+  if (!data || data.status_code === '404' || !data.transaction_status || !data.gross_amount) {
+    return null;
+  }
+
+  return {
+    status_code: String(data.status_code || ''),
+    transaction_status: String(data.transaction_status),
+    fraud_status: data.fraud_status ?? null,
+    gross_amount: String(data.gross_amount),
+    transaction_id: data.transaction_id ?? null,
+    payment_type: data.payment_type ?? null,
   };
 }
 
