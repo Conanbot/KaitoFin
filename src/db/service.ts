@@ -30,7 +30,7 @@ import {
   parseMoneyToCents,
 } from '../../lib/finance';
 import { ADMIN_EMAIL_DEFAULT, ADMIN_WHATSAPP_DEFAULT, getTodayJakarta } from '../../lib/seed-data';
-import { isMidtransConfigured } from '../lib/midtrans.ts';
+import { getMidtransDiagnostics, isMidtransConfigured, type MidtransDiagnostics } from '../lib/midtrans.ts';
 import type { CategoryKind, KaitoFinState } from '../../lib/types';
 
 export const DEFAULT_ADMIN_EMAIL = ADMIN_EMAIL_DEFAULT;
@@ -61,10 +61,30 @@ export function isEmailAdmin(
   return normalized === DEFAULT_ADMIN_EMAIL;
 }
 
+function parseSettingBoolean(raw: unknown): boolean | null {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === 'true') return true;
+    if (normalized === 'false') return false;
+  }
+  return null;
+}
+
+function parseSettingWhatsapp(raw: unknown): string {
+  if (typeof raw === 'string' && raw.trim()) return raw.trim();
+  if (raw && typeof raw === 'object' && 'number' in raw) {
+    const num = String((raw as { number?: unknown }).number || '').trim();
+    if (num) return num;
+  }
+  return ADMIN_WHATSAPP_DEFAULT;
+}
+
 function resolveMidtransEnabled(settingsMap: Record<string, unknown>): boolean {
   if (process.env.MIDTRANS_ENABLED === 'false') return false;
   if ('midtrans_enabled' in settingsMap) {
-    return Boolean(settingsMap['midtrans_enabled']);
+    const parsed = parseSettingBoolean(settingsMap['midtrans_enabled']);
+    if (parsed !== null) return parsed;
   }
   return isMidtransConfigured();
 }
@@ -75,19 +95,21 @@ export async function getPublicPricingConfig(): Promise<{
   midtransEnabled: boolean;
   midtransConfigured: boolean;
   midtransMode: 'sandbox' | 'production';
+  midtransDiagnostics: MidtransDiagnostics;
   currency: 'IDR';
 }> {
-  const configured = isMidtransConfigured();
-  const mode: 'sandbox' | 'production' =
-    process.env.MIDTRANS_IS_PRODUCTION === 'true' ? 'production' : 'sandbox';
+  const diagnostics = getMidtransDiagnostics();
+  const configured = diagnostics.configured;
+  const mode = diagnostics.mode;
   try {
     if (!process.env.SQL_HOST) {
       return {
         planPrices: { ...DEFAULT_PLAN_PRICES },
         adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
-        midtransEnabled: process.env.MIDTRANS_ENABLED !== 'false' && configured,
+        midtransEnabled: !diagnostics.envDisabled && configured,
         midtransConfigured: configured,
         midtransMode: mode,
+        midtransDiagnostics: diagnostics,
         currency: 'IDR',
       };
     }
@@ -97,22 +119,16 @@ export async function getPublicPricingConfig(): Promise<{
     const rawPrices = map['plan_prices'] as { pro_monthly?: unknown; pro_yearly?: unknown } | undefined;
     const monthly = Number(rawPrices?.pro_monthly);
     const yearly = Number(rawPrices?.pro_yearly);
-    const rawWa = map['admin_whatsapp'];
-    const waValue =
-      typeof rawWa === 'string'
-        ? rawWa
-        : rawWa && typeof rawWa === 'object' && 'number' in rawWa
-          ? String((rawWa as { number?: unknown }).number || '')
-          : '';
     return {
       planPrices: {
         pro_monthly: Number.isFinite(monthly) && monthly > 0 ? Math.round(monthly) : DEFAULT_PLAN_PRICES.pro_monthly,
         pro_yearly: Number.isFinite(yearly) && yearly > 0 ? Math.round(yearly) : DEFAULT_PLAN_PRICES.pro_yearly,
       },
-      adminWhatsapp: waValue || ADMIN_WHATSAPP_DEFAULT,
+      adminWhatsapp: parseSettingWhatsapp(map['admin_whatsapp']),
       midtransEnabled: resolveMidtransEnabled(map),
       midtransConfigured: configured,
       midtransMode: mode,
+      midtransDiagnostics: diagnostics,
       currency: 'IDR',
     };
   } catch (error) {
@@ -120,9 +136,10 @@ export async function getPublicPricingConfig(): Promise<{
     return {
       planPrices: { ...DEFAULT_PLAN_PRICES },
       adminWhatsapp: ADMIN_WHATSAPP_DEFAULT,
-      midtransEnabled: process.env.MIDTRANS_ENABLED !== 'false' && configured,
+      midtransEnabled: !diagnostics.envDisabled && configured,
       midtransConfigured: configured,
       midtransMode: mode,
+      midtransDiagnostics: diagnostics,
       currency: 'IDR',
     };
   }
@@ -578,7 +595,7 @@ export async function loadFullUserState(
           pro_monthly: 14900,
           pro_yearly: 149000,
         },
-        admin_whatsapp: String(settingsObj['admin_whatsapp'] || ADMIN_WHATSAPP_DEFAULT),
+        admin_whatsapp: parseSettingWhatsapp(settingsObj['admin_whatsapp']),
         wa_message_template: String(
           settingsObj['wa_message_template'] ||
             'Halo Admin KaitoFin, saya ingin aktivasi paket {{plan}} dengan kode {{code}} untuk akun {{email}}.'

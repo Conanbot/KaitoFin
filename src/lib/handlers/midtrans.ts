@@ -265,13 +265,25 @@ export async function handleMidtransSnapPost(
     }
 
     const pricing = await deps.getPricingConfig();
-    if (!pricing.midtransEnabled || !deps.isConfigured()) {
+    if (!deps.isConfigured()) {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'PAYMENT_NOT_CONFIGURED',
+            message:
+              'API key Midtrans belum terdeteksi di server (MIDTRANS_SERVER_KEY / NEXT_PUBLIC_MIDTRANS_CLIENT_KEY).',
+          },
+        },
+        { status: 503 }
+      );
+    }
+    if (!pricing.midtransEnabled) {
       return NextResponse.json(
         {
           error: {
             code: 'PAYMENT_NOT_READY',
             message:
-              'Pembayaran online Midtrans belum diaktifkan. Silakan hubungi Admin WhatsApp untuk aktivasi paket Pro.',
+              'Pembayaran Midtrans sedang dinonaktifkan di Pengaturan Admin (atau MIDTRANS_ENABLED=false).',
           },
         },
         { status: 503 }
@@ -366,6 +378,41 @@ export async function handleMidtransSnapPost(
     );
   } catch (error) {
     console.error('Midtrans Snap error:', error);
+    const errObj = error as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+    const errMsg = String(errObj?.message || '');
+    const causeMsg = String(errObj?.cause?.message || '');
+    const errCode = String(errObj?.code || errObj?.cause?.code || '');
+
+    if (
+      errCode === '42P01' ||
+      errMsg.includes('relation "payments" does not exist') ||
+      causeMsg.includes('relation "payments" does not exist')
+    ) {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'SCHEMA_MISSING',
+            message:
+              'Tabel pembayaran (payments) belum tersedia di database. Jalankan migrasi database (npx drizzle-kit push).',
+          },
+        },
+        { status: 503 }
+      );
+    }
+
+    if (errMsg.startsWith('MIDTRANS_SNAP_ERROR:')) {
+      const detail = errMsg.slice('MIDTRANS_SNAP_ERROR:'.length).trim().slice(0, 240);
+      return NextResponse.json(
+        {
+          error: {
+            code: 'MIDTRANS_REJECTED',
+            message: `Midtrans menolak permintaan transaksi: ${detail || 'periksa API key & mode sandbox/production.'}`,
+          },
+        },
+        { status: 502 }
+      );
+    }
+
     return NextResponse.json(
       {
         error: {

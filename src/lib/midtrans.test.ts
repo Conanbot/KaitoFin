@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
   computeMidtransSignature,
+  getMidtransDiagnostics,
   normalizeMidtransStatus,
   verifyMidtransSignature,
   type MidtransConfig,
@@ -54,6 +55,15 @@ function createMockMidtransDeps(overrides: Partial<MidtransRouteDeps> = {}) {
       midtransEnabled: true,
       midtransConfigured: true,
       midtransMode: 'sandbox',
+      midtransDiagnostics: {
+        hasServerKey: true,
+        hasClientKey: true,
+        configured: true,
+        isProduction: false,
+        mode: 'sandbox',
+        envDisabled: false,
+        keyModeMismatch: false,
+      },
       currency: 'IDR',
     }),
     isConfigured: () => true,
@@ -450,4 +460,51 @@ test('Midtrans status endpoint auto-syncs pending order via server-to-server Sta
   assert.equal(body.data.payment.status, 'settlement');
   assert.equal(body.data.subscription.plan, 'pro');
   assert.equal(getActivations(), 1);
+});
+
+test('getMidtransDiagnostics detects sandbox fallback keys, envDisabled, and keyModeMismatch safely', () => {
+  const saved = {
+    MIDTRANS_SERVER_KEY: process.env.MIDTRANS_SERVER_KEY,
+    NEXT_PUBLIC_MIDTRANS_CLIENT_KEY: process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY,
+    MIDTRANS_CLIENT_KEY: process.env.MIDTRANS_CLIENT_KEY,
+    MIDTRANS_SANDBOX_SERVER_KEY: process.env.MIDTRANS_SANDBOX_SERVER_KEY,
+    MIDTRANS_SANDBOX_CLIENT_KEY: process.env.MIDTRANS_SANDBOX_CLIENT_KEY,
+    MIDTRANS_IS_PRODUCTION: process.env.MIDTRANS_IS_PRODUCTION,
+    MIDTRANS_ENABLED: process.env.MIDTRANS_ENABLED,
+  };
+
+  try {
+    delete process.env.MIDTRANS_SERVER_KEY;
+    delete process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY;
+    delete process.env.MIDTRANS_CLIENT_KEY;
+    delete process.env.MIDTRANS_IS_PRODUCTION;
+    delete process.env.MIDTRANS_ENABLED;
+    process.env.MIDTRANS_SANDBOX_SERVER_KEY = 'SB-Mid-server-fallback-test';
+    process.env.MIDTRANS_SANDBOX_CLIENT_KEY = 'SB-Mid-client-fallback-test';
+
+    const sandboxDiag = getMidtransDiagnostics();
+    assert.equal(sandboxDiag.configured, true);
+    assert.equal(sandboxDiag.hasServerKey, true);
+    assert.equal(sandboxDiag.hasClientKey, true);
+    assert.equal(sandboxDiag.mode, 'sandbox');
+    assert.equal(sandboxDiag.envDisabled, false);
+    assert.equal(sandboxDiag.keyModeMismatch, false);
+
+    // Mismatch: sandbox mode with non-SB key + envDisabled=true
+    process.env.MIDTRANS_SERVER_KEY = 'Mid-server-prod-key-mismatch';
+    process.env.MIDTRANS_ENABLED = 'false';
+    const mismatchDiag = getMidtransDiagnostics();
+    assert.equal(mismatchDiag.keyModeMismatch, true);
+    assert.equal(mismatchDiag.envDisabled, true);
+
+    // Ensure no raw secret values ever appear on the diagnostics object
+    const serialized = JSON.stringify(mismatchDiag);
+    assert.equal(serialized.includes('Mid-server-prod-key-mismatch'), false);
+    assert.equal(serialized.includes('SB-Mid-client-fallback-test'), false);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });

@@ -60,7 +60,16 @@ function createMockAdminDeps(isAdmin = true) {
     payments: [],
     auditLogs: [],
     subscriptionRequests: [],
-    midtransStatus: { enabled: true, configured: true, mode: 'sandbox' },
+    midtransStatus: {
+      enabled: true,
+      configured: true,
+      mode: 'sandbox',
+      hasServerKey: true,
+      hasClientKey: true,
+      envDisabled: false,
+      keyModeMismatch: false,
+    },
+    schemaWarning: null,
   };
 
   const deps: AdminRouteDeps = {
@@ -76,6 +85,9 @@ function createMockAdminDeps(isAdmin = true) {
     },
     revokePro: async (_adminId, userId) => {
       actions.push(`revoke:${userId}`);
+    },
+    deleteSubscription: async (_adminId, userId) => {
+      actions.push(`delete_sub:${userId}`);
     },
     syncPayment: async (_adminId, orderId) => {
       actions.push(`sync:${orderId}`);
@@ -196,9 +208,25 @@ test('Admin manage blocks non-admin and handles Pro edit, revoke, and payment de
   );
   assert.equal(pendingDel.status, 200);
 
+  // Subscription delete resets user cleanly to Free (200)
+  const deleteSubRes = await handleAdminManagePost(
+    new Request('http://localhost:3000/api/v1/admin/manage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin' },
+      body: JSON.stringify({
+        action: 'subscription.delete',
+        userId: USER_ID,
+        reason: 'Reset tester account',
+      }),
+    }),
+    deps
+  );
+  assert.equal(deleteSubRes.status, 200);
+
   assert.deepEqual(actions, [
     `update:${USER_ID}:pro:active`,
     `revoke:${USER_ID}`,
     `delete_pay:${PAY_PENDING_ID}`,
+    `delete_sub:${USER_ID}`,
   ]);
 });

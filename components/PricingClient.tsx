@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { CheckCircle2, CreditCard, Info, MessageCircle } from 'lucide-react';
+import { CheckCircle2, CreditCard, Info } from 'lucide-react';
 import { formatMoney } from '@/lib/finance';
 import { buildAdminWhatsappUrl, formatWhatsappDisplay } from '@/lib/seed-data';
 
@@ -36,9 +36,18 @@ export function PricingClient({
         <div className="flex items-start gap-3 rounded-2xl border border-[#D4AF49] bg-[#FFF8E1] p-4 text-xs text-[#5A3F00] dark:border-[#6A541A] dark:bg-[#332A16] dark:text-[#FFE9A8]">
           <Info className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="leading-relaxed">
-            Pembayaran otomatis Midtrans saat ini belum diaktifkan untuk produksi (sedang dalam
-            tahap persiapan & verifikasi). Untuk pertanyaan atau permintaan aktivasi paket Pro,
-            silakan hubungi Admin WhatsApp resmi di <strong>{waDisplay}</strong>.
+            Checkout otomatis Midtrans saat ini sedang dijeda oleh admin (atau API key server belum
+            terpasang). Klik paket di bawah untuk membuka halaman checkout & melihat status terbaru.
+            Jika ada pertanyaan, hubungi bantuan resmi di{' '}
+            <a
+              href={buildAdminWhatsappUrl(adminWhatsapp)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold underline"
+            >
+              WhatsApp {waDisplay}
+            </a>
+            .
           </p>
         </div>
       )}
@@ -112,28 +121,13 @@ export function PricingClient({
               ))}
             </ul>
           </div>
-          {midtransEnabled ? (
-            <Link
-              href="/checkout?plan=pro_monthly"
-              className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white hover:bg-[#125C5C]"
-            >
-              <CreditCard className="h-4 w-4" />
-              Berlangganan Bulanan
-            </Link>
-          ) : (
-            <a
-              href={buildAdminWhatsappUrl(
-                adminWhatsapp,
-                'Halo Admin KaitoFin, saya tertarik berlangganan paket Pro Bulanan.'
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white hover:bg-[#125C5C]"
-            >
-              <MessageCircle className="h-4 w-4" />
-              Hubungi Admin
-            </a>
-          )}
+          <Link
+            href="/checkout?plan=pro_monthly"
+            className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white hover:bg-[#125C5C]"
+          >
+            <CreditCard className="h-4 w-4" />
+            Berlangganan Bulanan (Midtrans)
+          </Link>
         </div>
 
         {/* Pro Yearly */}
@@ -171,28 +165,13 @@ export function PricingClient({
               ))}
             </ul>
           </div>
-          {midtransEnabled ? (
-            <Link
-              href="/checkout?plan=pro_yearly"
-              className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white hover:bg-[#125C5C]"
-            >
-              <CreditCard className="h-4 w-4" />
-              Berlangganan Tahunan
-            </Link>
-          ) : (
-            <a
-              href={buildAdminWhatsappUrl(
-                adminWhatsapp,
-                'Halo Admin KaitoFin, saya tertarik berlangganan paket Pro Tahunan.'
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white hover:bg-[#125C5C]"
-            >
-              <MessageCircle className="h-4 w-4" />
-              Hubungi Admin
-            </a>
-          )}
+          <Link
+            href="/checkout?plan=pro_yearly"
+            className="mt-6 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#177373] text-sm font-bold text-white hover:bg-[#125C5C]"
+          >
+            <CreditCard className="h-4 w-4" />
+            Berlangganan Tahunan (Midtrans)
+          </Link>
         </div>
       </div>
 

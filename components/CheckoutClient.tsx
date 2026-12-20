@@ -55,10 +55,14 @@ export function CheckoutClient({
   planPrices,
   adminWhatsapp,
   midtransEnabled,
+  midtransConfigured = false,
+  midtransMode = 'sandbox',
 }: {
   planPrices: { pro_monthly: number; pro_yearly: number };
   adminWhatsapp: string;
   midtransEnabled: boolean;
+  midtransConfigured?: boolean;
+  midtransMode?: 'sandbox' | 'production';
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -163,9 +167,14 @@ export function CheckoutClient({
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="rounded-3xl border border-[#DFD2BE] bg-[#FFFAF0] p-6 sm:p-8 dark:border-[#3A322A] dark:bg-[#2A2520]">
-        <div className="flex items-center gap-2 text-xs font-bold text-[#146E6E] dark:text-[#5CD6D6]">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#146E6E] dark:text-[#5CD6D6]">
           <ShieldCheck className="h-4 w-4" />
           <span>Pembayaran Aman di Website KaitoFin (IDR)</span>
+          {midtransMode === 'sandbox' && (
+            <span className="rounded-full bg-[#FFE9A8] px-2.5 py-0.5 text-[11px] font-bold text-[#5C4100] dark:bg-[#5E480F] dark:text-[#FFE9A8]">
+              Mode Sandbox (Uji Coba)
+            </span>
+          )}
         </div>
         <h1 className="mt-2 font-display text-2xl font-extrabold text-[#2A231D] dark:text-[#F5EFE6]">
           Checkout Paket KaitoFin Pro
@@ -180,10 +189,21 @@ export function CheckoutClient({
           <div className="mt-6 space-y-3 rounded-2xl border border-[#D4AF49] bg-[#FFF8E1] p-4 text-xs text-[#5A3F00] dark:border-[#6A541A] dark:bg-[#332A16] dark:text-[#FFE9A8]">
             <p className="font-bold">Pembayaran online Midtrans belum aktif</p>
             <p>
-              Pastikan environment variable <code className="font-mono">MIDTRANS_SERVER_KEY</code>{' '}
-              dan <code className="font-mono">NEXT_PUBLIC_MIDTRANS_CLIENT_KEY</code> sudah terpasang
-              di server, serta opsi <strong>Aktifkan pembayaran online Midtrans Snap Embedded</strong>{' '}
-              di Admin Panel dicentang.
+              {!midtransConfigured ? (
+                <>
+                  API key Midtrans belum terdeteksi di server. Pastikan environment variable{' '}
+                  <code className="font-mono">MIDTRANS_SERVER_KEY</code> dan{' '}
+                  <code className="font-mono">NEXT_PUBLIC_MIDTRANS_CLIENT_KEY</code> (atau{' '}
+                  <code className="font-mono">MIDTRANS_CLIENT_KEY</code>) sudah dipasang pada server
+                  dan aplikasi sudah di-restart/redeploy.
+                </>
+              ) : (
+                <>
+                  API key Midtrans sudah terdeteksi di server, namun toggle{' '}
+                  <strong>Aktifkan Midtrans</strong> di <strong>Admin Panel → Pengaturan</strong>{' '}
+                  masih nonaktif (atau env <code className="font-mono">MIDTRANS_ENABLED=false</code>).
+                </>
+              )}
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Link

@@ -16,25 +16,63 @@ export interface MidtransConfig {
   snapJsUrl: string;
 }
 
+export interface MidtransDiagnostics {
+  hasServerKey: boolean;
+  hasClientKey: boolean;
+  configured: boolean;
+  isProduction: boolean;
+  mode: 'sandbox' | 'production';
+  envDisabled: boolean;
+  keyModeMismatch: boolean;
+}
+
 function isRealValue(val: string | undefined): val is string {
   if (!val) return false;
   const trimmed = val.trim();
   return Boolean(trimmed) && !trimmed.startsWith('MY_') && !trimmed.includes('PLACEHOLDER');
 }
 
-export function isMidtransConfigured(): boolean {
-  const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || process.env.MIDTRANS_CLIENT_KEY;
-  return isRealValue(process.env.MIDTRANS_SERVER_KEY) && isRealValue(clientKey);
-}
-
-export function getMidtransConfig(): MidtransConfig {
-  const serverKey = (process.env.MIDTRANS_SERVER_KEY || '').trim();
+function readMidtransEnv(): { serverKey: string; clientKey: string; isProduction: boolean } {
+  const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+  const serverKey = (
+    process.env.MIDTRANS_SERVER_KEY ||
+    (!isProduction ? process.env.MIDTRANS_SANDBOX_SERVER_KEY : '') ||
+    ''
+  ).trim();
   const clientKey = (
     process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ||
     process.env.MIDTRANS_CLIENT_KEY ||
+    (!isProduction ? process.env.MIDTRANS_SANDBOX_CLIENT_KEY : '') ||
     ''
   ).trim();
-  const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+  return { serverKey, clientKey, isProduction };
+}
+
+export function getMidtransDiagnostics(): MidtransDiagnostics {
+  const { serverKey, clientKey, isProduction } = readMidtransEnv();
+  const hasServerKey = isRealValue(serverKey);
+  const hasClientKey = isRealValue(clientKey);
+  const keyModeMismatch =
+    (isProduction && hasServerKey && serverKey.startsWith('SB-')) ||
+    (!isProduction && hasServerKey && !serverKey.startsWith('SB-'));
+
+  return {
+    hasServerKey,
+    hasClientKey,
+    configured: hasServerKey && hasClientKey,
+    isProduction,
+    mode: isProduction ? 'production' : 'sandbox',
+    envDisabled: process.env.MIDTRANS_ENABLED === 'false',
+    keyModeMismatch,
+  };
+}
+
+export function isMidtransConfigured(): boolean {
+  return getMidtransDiagnostics().configured;
+}
+
+export function getMidtransConfig(): MidtransConfig {
+  const { serverKey, clientKey, isProduction } = readMidtransEnv();
 
   return {
     serverKey,

@@ -47,6 +47,13 @@ const adminManageSchema = z.discriminatedUnion('action', [
     .strict(),
   z
     .object({
+      action: z.literal('subscription.delete'),
+      userId: z.string().uuid(),
+      reason: z.string().max(240).optional(),
+    })
+    .strict(),
+  z
+    .object({
       action: z.literal('payment.sync'),
       orderId: z.string().min(1).max(120),
     })
@@ -145,7 +152,12 @@ export interface AdminOverviewData {
     enabled: boolean;
     configured: boolean;
     mode: 'sandbox' | 'production';
+    hasServerKey: boolean;
+    hasClientKey: boolean;
+    envDisabled: boolean;
+    keyModeMismatch: boolean;
   };
+  schemaWarning: string | null;
 }
 
 export interface AdminRouteDeps {
@@ -169,6 +181,7 @@ export interface AdminRouteDeps {
     }
   ) => Promise<void>;
   revokePro: (adminId: string, userId: string, reason?: string) => Promise<void>;
+  deleteSubscription: (adminId: string, userId: string, reason?: string) => Promise<void>;
   syncPayment: (
     adminId: string,
     orderId: string
@@ -188,6 +201,42 @@ const defaultDeps: AdminRouteDeps = {
 
   loadOverview: async () => {
     const today = getTodayJakarta();
+    let schemaWarning: string | null = null;
+
+    const loadPaymentsSafe = async () => {
+      try {
+        return await db
+          .select({
+            id: payments.id,
+            userId: payments.userId,
+            userEmail: profiles.email,
+            orderId: payments.orderId,
+            plan: payments.plan,
+            grossAmount: payments.grossAmount,
+            currency: payments.currency,
+            status: payments.status,
+            provider: payments.provider,
+            paymentType: payments.paymentType,
+            paidAt: payments.paidAt,
+            createdAt: payments.createdAt,
+          })
+          .from(payments)
+          .innerJoin(profiles, eq(payments.userId, profiles.id))
+          .orderBy(desc(payments.createdAt))
+          .limit(100);
+      } catch (err) {
+        const errObj = err as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+        const code = String(errObj?.code || errObj?.cause?.code || '');
+        const msg = `${errObj?.message || ''} ${errObj?.cause?.message || ''}`;
+        if (code === '42P01' || msg.includes('relation "payments" does not exist')) {
+          schemaWarning =
+            'Tabel pembayaran (payments) belum tersedia di database. Jalankan `npx drizzle-kit push` agar riwayat & transaksi Midtrans dapat disimpan.';
+          return [];
+        }
+        throw err;
+      }
+    };
+
     const [
       allProfiles,
       allSubs,
@@ -203,25 +252,7 @@ const defaultDeps: AdminRouteDeps = {
         .select()
         .from(usageQuotas)
         .where(and(eq(usageQuotas.feature, 'ai_daily'), eq(usageQuotas.periodStart, today))),
-      db
-        .select({
-          id: payments.id,
-          userId: payments.userId,
-          userEmail: profiles.email,
-          orderId: payments.orderId,
-          plan: payments.plan,
-          grossAmount: payments.grossAmount,
-          currency: payments.currency,
-          status: payments.status,
-          provider: payments.provider,
-          paymentType: payments.paymentType,
-          paidAt: payments.paidAt,
-          createdAt: payments.createdAt,
-        })
-        .from(payments)
-        .innerJoin(profiles, eq(payments.userId, profiles.id))
-        .orderBy(desc(payments.createdAt))
-        .limit(100),
+      loadPaymentsSafe(),
       db
         .select({
           id: auditLogs.id,
@@ -236,7 +267,7 @@ const defaultDeps: AdminRouteDeps = {
         .from(auditLogs)
         .leftJoin(profiles, eq(auditLogs.userId, profiles.id))
         .orderBy(desc(auditLogs.createdAt))
-        .limit(100),
+        .limit(200),
       db
         .select({
           id: subscriptionRequests.id,
@@ -357,7 +388,12 @@ const defaultDeps: AdminRouteDeps = {
         enabled: pricing.midtransEnabled,
         configured: pricing.midtransConfigured,
         mode: pricing.midtransMode,
+        hasServerKey: pricing.midtransDiagnostics.hasServerKey,
+        hasClientKey: pricing.midtransDiagnostics.hasClientKey,
+        envDisabled: pricing.midtransDiagnostics.envDisabled,
+        keyModeMismatch: pricing.midtransDiagnostics.keyModeMismatch,
       },
+      schemaWarning,
     };
   },
 
@@ -463,6 +499,19 @@ const defaultDeps: AdminRouteDeps = {
         entity: 'subscriptions',
         entityId: userId,
         details: { reason: reason || 'Dicabut oleh admin' },
+      });
+    });
+  },
+
+  deleteSubscription: async (adminId, userId, reason) => {
+    await db.transaction(async (tx) => {
+      await tx.delete(subscriptions).where(eq(subscriptions.userId, userId));
+      await tx.insert(auditLogs).values({
+        userId: adminId,
+        action: 'admin.delete_subscription',
+        entity: 'subscriptions',
+        entityId: userId,
+        details: { reason: reason || 'Langganan dihapus dan direset ke Free oleh admin' },
       });
     });
   },
@@ -670,6 +719,11 @@ export async function handleAdminManagePost(
     if (input.action === 'subscription.revoke_pro') {
       await deps.revokePro(adminId, input.userId, input.reason);
       return NextResponse.json({ data: { ok: true } }, { status: 200 });
+    }
+
+    if (input.action === 'subscription.delete') {
+      await deps.deleteSubscription(adminId, input.userId, input.reason);
+      return NextResponse.json({ data: { ok: true, deleted: true } }, { status: 200 });
     }
 
     if (input.action === 'payment.sync') {
