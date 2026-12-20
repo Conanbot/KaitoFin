@@ -3,6 +3,7 @@
   "appId": "1:229483516531:web:e74f32c79611512e27d006",
   "apiKey": "AIzaSyAqijomV-60V39T57Y1jpqKEFK6oyg_Bzw",
   "authDomain": "vibrant-synthesizer-gm2sj.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-kaitofin-f9d30dc7-8bf3-4e8b-9c2e-472fd4bea8a6",
   "storageBucket": "vibrant-synthesizer-gm2sj.firebasestorage.app",
   "messagingSenderId": "229483516531",
   "measurementId": "",

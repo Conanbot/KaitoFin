@@ -1,41 +1,42 @@
 import React from 'react';
+import { Wallet } from 'lucide-react';
+
+export interface KaitoFinLogoProps {
+  variant?: 'mark' | 'full';
+  className?: string;
+  badge?: boolean;
+}
 
 export function KaitoFinLogo({
   variant = 'full',
   className = '',
   badge = false,
-}: {
-  variant?: 'full' | 'mark';
-  className?: string;
-  badge?: boolean;
-}) {
+}: KaitoFinLogoProps) {
+  const markClasses = badge
+    ? 'inline-flex items-center justify-center rounded-2xl bg-[#177373] text-[#FFFDF8] shadow-sm ring-1 ring-[#177373]/20'
+    : 'inline-flex items-center justify-center rounded-xl bg-[#177373] text-[#FFFDF8]';
+
   if (variant === 'mark') {
-    const img = (
-      /* eslint-disable-next-line @next/next/no-img-element */
-      <img
-        src="/logo-mark.png"
-        alt="KaitoFin"
-        className={`object-contain ${badge ? 'h-full w-full' : className}`}
-      />
+    return (
+      <span
+        aria-label="KaitoFin"
+        className={`${markClasses} ${className || 'h-8 w-8'}`}
+      >
+        <Wallet className="h-[55%] w-[55%]" strokeWidth={2.2} aria-hidden="true" />
+      </span>
     );
-    if (badge) {
-      return (
-        <span
-          className={`inline-flex items-center justify-center rounded-2xl bg-white p-1.5 shadow-sm ${className}`}
-        >
-          {img}
-        </span>
-      );
-    }
-    return img;
   }
 
   return (
-    /* eslint-disable-next-line @next/next/no-img-element */
-    <img
-      src="/logo-full.png"
-      alt="KaitoFin"
-      className={`object-contain dark:rounded-xl dark:bg-white/95 dark:px-2.5 dark:py-1 ${className}`}
-    />
+    <span className={`inline-flex items-center gap-2.5 ${className}`}>
+      <span
+        className={`${markClasses} aspect-square h-full min-h-[1.75rem] min-w-[1.75rem] p-1.5`}
+      >
+        <Wallet className="h-full w-full" strokeWidth={2.2} aria-hidden="true" />
+      </span>
+      <span className="font-display text-lg font-extrabold tracking-tight text-[#2A231D] dark:text-[#F5EFE6]">
+        Kaito<span className="text-[#177373] dark:text-[#5CD6D6]">Fin</span>
+      </span>
+    </span>
   );
 }

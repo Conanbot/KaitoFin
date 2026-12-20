@@ -3,7 +3,7 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { KaitoFinLogo } from './KaitoFinLogo';
-import { KaitoFinProvider, useKaitoFin } from './KaitoFinProvider';
+import { KaitoFinProvider, useKaitoFin, type AppView } from './KaitoFinProvider';
 import { AppShell } from './AppShell';
 import { LoginGate } from './LoginGate';
 import { QuickRecordSheet } from './QuickRecordSheet';
@@ -121,9 +121,13 @@ function AuthenticatedAppGate() {
   );
 }
 
-export function KaitoFinApp() {
+export function KaitoFinApp({
+  initialView = 'home',
+}: {
+  initialView?: import('./KaitoFinProvider').AppView;
+}) {
   return (
-    <KaitoFinProvider>
+    <KaitoFinProvider initialView={initialView}>
       <AuthenticatedAppGate />
     </KaitoFinProvider>
   );

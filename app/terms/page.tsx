@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MessageCircle } from 'lucide-react';
 import { PublicPageShell } from '@/components/PublicPageShell';
@@ -7,6 +8,12 @@ import {
   buildAdminWhatsappUrl,
   formatWhatsappDisplay,
 } from '@/lib/seed-data';
+
+export const metadata: Metadata = {
+  title: 'Syarat & Ketentuan — KaitoFin',
+  description:
+    'Syarat dan ketentuan resmi penggunaan aplikasi pengelolaan keuangan pribadi dan bisnis KaitoFin.',
+};
 
 const SECTIONS = [
   {

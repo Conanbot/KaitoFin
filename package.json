@@ -4,11 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "NODE_ENV=production next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node node_modules/tsx/dist/cli.mjs --test lib/finance.test.ts src/lib/api-reliability.test.ts src/lib/midtrans.test.ts src/lib/admin.test.ts",
+    "test": "node node_modules/tsx/dist/cli.mjs --test lib/finance.test.ts src/lib/api-reliability.test.ts src/lib/midtrans.test.ts src/lib/route-access.test.ts src/lib/admin.test.ts",
     "clean": "next clean"
   },
   "dependencies": {

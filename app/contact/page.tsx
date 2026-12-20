@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { Clock, Mail, MessageCircle, ShieldCheck } from 'lucide-react';
 import { PublicPageShell } from '@/components/PublicPageShell';
 import {
@@ -7,6 +8,12 @@ import {
   buildAdminWhatsappUrl,
   formatWhatsappDisplay,
 } from '@/lib/seed-data';
+
+export const metadata: Metadata = {
+  title: 'Kontak Bisnis — KaitoFin',
+  description:
+    'Hubungi tim resmi KaitoFin melalui email kaitostoree1412@gmail.com atau WhatsApp Admin 0851-7956-4114 (08.00–18.00 WIB).',
+};
 
 export default function ContactPage() {
   const waDisplay = formatWhatsappDisplay(ADMIN_WHATSAPP_DEFAULT);

@@ -120,10 +120,10 @@ export function PaymentStatusClient() {
               Silakan masuk untuk melihat status pembayaran Anda
             </p>
             <Link
-              href="/"
+              href="/login?next=/payment/status"
               className="mt-4 inline-flex h-10 items-center rounded-xl bg-[#177373] px-5 text-xs font-bold text-white"
             >
-              Masuk Aplikasi
+              Masuk dengan Google
             </Link>
           </div>
         ) : (

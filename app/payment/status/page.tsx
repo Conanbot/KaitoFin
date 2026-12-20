@@ -1,8 +1,12 @@
 import React, { Suspense } from 'react';
 import { PublicPageShell } from '@/components/PublicPageShell';
 import { PaymentStatusClient } from '@/components/PaymentStatusClient';
+import { requireAuthenticatedSession } from '@/src/lib/server-session.ts';
 
-export default function PaymentStatusPage() {
+export const dynamic = 'force-dynamic';
+
+export default async function PaymentStatusPage() {
+  await requireAuthenticatedSession('/payment/status');
   return (
     <PublicPageShell>
       <Suspense

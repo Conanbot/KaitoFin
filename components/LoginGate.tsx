@@ -49,7 +49,7 @@ export function LoginGate() {
                   Masuk untuk mengelola keuanganmu
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-[#4A4036] dark:text-[#D4C9BC]">
-                  Semua data tersimpan aman di Google Sheets pribadi milikmu, segera login dan kelola keuanganmu.
+                  Semua data tersimpan aman di database Cloud SQL pribadi milikmu yang terisolasi per akun. Masuk untuk mulai mengelola keuanganmu.
                 </p>
               </div>
 

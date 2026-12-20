@@ -83,7 +83,7 @@ export function PricingClient({
             </ul>
           </div>
           <Link
-            href="/"
+            href="/register"
             className="mt-6 flex h-11 items-center justify-center rounded-xl border border-[#DFD2BE] bg-white text-sm font-bold text-[#2A231D] hover:bg-[#F3E9D8] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
           >
             Mulai Gratis

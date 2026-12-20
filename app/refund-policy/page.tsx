@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { MessageCircle } from 'lucide-react';
 import { PublicPageShell } from '@/components/PublicPageShell';
 import {
@@ -6,6 +7,12 @@ import {
   buildAdminWhatsappUrl,
   formatWhatsappDisplay,
 } from '@/lib/seed-data';
+
+export const metadata: Metadata = {
+  title: 'Kebijakan Pengembalian Dana (Refund Policy) — KaitoFin',
+  description:
+    'Ketentuan, syarat, batas waktu, dan prosedur pengajuan pengembalian dana untuk paket Pro KaitoFin dalam Rupiah (IDR).',
+};
 
 export default function RefundPolicyPage() {
   const waDisplay = formatWhatsappDisplay('6285179564114');

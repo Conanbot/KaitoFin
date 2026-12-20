@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
   BarChart3,
@@ -11,6 +12,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PublicPageShell } from '@/components/PublicPageShell';
+
+export const metadata: Metadata = {
+  title: 'Produk & Layanan — KaitoFin',
+  description:
+    'Pelajari fitur lengkap KaitoFin: pencatatan transaksi manual & transfer, AI scan struk, manajemen aset & kategori pribadi, investasi, dan mode bisnis.',
+};
 
 const FEATURES = [
   {
@@ -76,10 +83,10 @@ export default function ProductPage() {
               Lihat Harga Paket (IDR)
             </Link>
             <Link
-              href="/"
+              href="/register"
               className="inline-flex h-11 items-center rounded-xl border border-[#DFD2BE] bg-white px-5 text-sm font-bold text-[#2A231D] hover:bg-[#F3E9D8] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
             >
-              Mulai Gunakan KaitoFin
+              Mulai Sekarang
             </Link>
           </div>
         </section>

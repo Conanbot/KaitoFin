@@ -11,6 +11,29 @@ export const googleAuthProvider = new GoogleAuthProvider();
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
 export const logOut = () => signOut(auth);
 
+export async function syncServerSessionCookie(user: User): Promise<boolean> {
+  const token = await user.getIdToken();
+  const res = await fetch('/api/v1/auth/session', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    credentials: 'include',
+  });
+  return res.ok;
+}
+
+export async function clearServerSessionCookie(): Promise<void> {
+  await fetch('/api/v1/auth/session', {
+    method: 'DELETE',
+    headers: {
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    credentials: 'include',
+  }).catch(() => undefined);
+}
+
 import { fetchWithTokenRefresh } from './auth-fetch';
 export { fetchWithTokenRefresh };
 

@@ -1,6 +1,13 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { PublicPageShell } from '@/components/PublicPageShell';
 import { ADMIN_EMAIL_DEFAULT, formatWhatsappDisplay } from '@/lib/seed-data';
+
+export const metadata: Metadata = {
+  title: 'Kebijakan Privasi — KaitoFin',
+  description:
+    'Pelajari bagaimana KaitoFin mengumpulkan, mengisolasi, memproses, dan melindungi data akun serta catatan keuangan pengguna.',
+};
 
 export default function PrivacyPolicyPage() {
   const waDisplay = formatWhatsappDisplay('6285179564114');

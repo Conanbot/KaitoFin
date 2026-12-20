@@ -27,14 +27,30 @@ export function SettingsView() {
     isProActive,
     updateProfileSettings,
     handleSignOut,
+    createUpgradeRequest,
   } = useKaitoFin();
 
   const [selectedPlan, setSelectedPlan] = useState<'pro_monthly' | 'pro_yearly'>('pro_monthly');
+  const [latestRequestCode, setLatestRequestCode] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState(state.profile.displayName);
 
   const prices = state.appSettings.plan_prices;
   const adminWaNormalized = normalizeWhatsappNumber(state.appSettings.admin_whatsapp);
   const adminWaDisplay = formatWhatsappDisplay(adminWaNormalized);
+
+  const handleRequestUpgrade = async () => {
+    const req = await createUpgradeRequest(selectedPlan);
+    setLatestRequestCode(req.code);
+  };
+
+  const buildWhatsappHref = (code: string) => {
+    const planLabel = selectedPlan === 'pro_yearly' ? 'Pro Tahunan' : 'Pro Bulanan';
+    const msg = state.appSettings.wa_message_template
+      .replace('{{plan}}', planLabel)
+      .replace('{{code}}', code)
+      .replace('{{email}}', state.profile.email);
+    return `https://wa.me/${adminWaNormalized}?text=${encodeURIComponent(msg)}`;
+  };
 
   return (
     <div className="space-y-5 max-w-3xl">
@@ -216,7 +232,7 @@ export function SettingsView() {
                 Paket KaitoFin — {isProActive ? 'Pro Aktif' : 'Personal Gratis'}
               </h2>
               <p className="text-xs text-[#5E5247] dark:text-[#D2C5B6]">
-                Keuangan pribadi 100% gratis selamanya. Upgrade Pro khusus untuk Mode Bisnis & AI tanpa kuota melalui pembayaran Midtrans (IDR).
+                Keuangan pribadi 100% gratis selamanya. Upgrade Pro khusus untuk Mode Bisnis & AI tanpa kuota via WhatsApp Admin ({adminWaDisplay}).
               </p>
             </div>
           </div>
@@ -260,20 +276,52 @@ export function SettingsView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href={`/checkout?plan=${selectedPlan}`}
-                className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-bold text-white hover:bg-[#125C5C]"
+              {state.appSettings.midtrans_enabled && (
+                <Link
+                  href={`/checkout?plan=${selectedPlan}`}
+                  className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-semibold text-white hover:bg-[#125C5C]"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  Bayar di Website (Midtrans)
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={handleRequestUpgrade}
+                className="flex h-11 items-center gap-2 rounded-xl bg-[#177373] px-5 text-sm font-semibold text-white hover:bg-[#125C5C]"
               >
-                <CreditCard className="h-4 w-4" />
-                Bayar & Aktifkan Pro (Midtrans)
-              </Link>
-              <Link
-                href="/payment/status"
-                className="inline-flex h-11 items-center rounded-xl border border-[#DFD2BE] bg-white px-4 text-xs font-bold text-[#2A231D] hover:bg-[#F3E9D8] dark:border-[#3E362E] dark:bg-[#1E1A16] dark:text-[#F5EFE6]"
-              >
-                Status & Riwayat Pembayaran
-              </Link>
+                <MessageCircle className="h-4 w-4" />
+                Ajukan Upgrade via WhatsApp
+              </button>
+              {state.appSettings.midtrans_enabled && (
+                <Link
+                  href="/payment/status"
+                  className="text-xs font-bold text-[#146E6E] underline dark:text-[#5CD6D6]"
+                >
+                  Riwayat Pembayaran
+                </Link>
+              )}
             </div>
+
+            {latestRequestCode && (
+              <div className="rounded-2xl bg-[#CDEEDD]/60 p-4 text-xs dark:bg-[#1E362B]">
+                <p className="font-bold text-[#1D5436] dark:text-[#6FCF9B]">
+                  Kode Permintaan: <span className="font-mono">{latestRequestCode}</span>
+                </p>
+                <p className="mt-1 text-[#2A231D] dark:text-[#E5D8C8]">
+                  Kirim pesan ke admin WhatsApp {adminWaDisplay} (hanya berisi kode, paket, & email — tanpa data keuangan):
+                </p>
+                <a
+                  href={buildWhatsappHref(latestRequestCode)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#2E8558] px-3.5 text-xs font-semibold text-white hover:bg-[#236B46]"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  Buka WhatsApp Admin ({adminWaDisplay})
+                </a>
+              </div>
+            )}
           </div>
         )}
       </section>

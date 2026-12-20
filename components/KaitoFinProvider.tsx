@@ -1,8 +1,16 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, authFetch, logOut, signInWithGoogle } from '@/src/lib/firebase';
+import {
+  auth,
+  authFetch,
+  clearServerSessionCookie,
+  logOut,
+  signInWithGoogle,
+  syncServerSessionCookie,
+} from '@/src/lib/firebase';
 import {
   createEmptyCloudState,
   getTodayJakarta,
@@ -147,18 +155,48 @@ interface KaitoFinContextValue {
 
 const KaitoFinContext = createContext<KaitoFinContextValue | null>(null);
 
-export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
+const VIEW_TO_PATH: Partial<Record<AppView, string>> = {
+  home: '/dashboard',
+  assets: '/assets',
+  categories: '/categories',
+  investments: '/investments',
+  settings: '/settings',
+  'business-dashboard': '/business',
+  admin: '/admin',
+};
+
+export function KaitoFinProvider({
+  children,
+  initialView = 'home',
+}: {
+  children: React.ReactNode;
+  initialView?: AppView;
+}) {
+  const router = useRouter();
   const [state, setState] = useState<KaitoFinState>(() => createEmptyCloudState());
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [cloudReady, setCloudReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [activeView, setActiveView] = useState<AppView>('home');
+  const [activeView, setActiveViewState] = useState<AppView>(initialView);
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('month');
   const [recordSheetOpen, setRecordSheetOpen] = useState(false);
   const [recordPreset, setRecordPreset] = useState<QuickRecordPreset | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [currentTimeMs, setCurrentTimeMs] = useState<number | null>(null);
+
+  const setActiveView = useCallback((view: AppView) => {
+    setActiveViewState(view);
+    const targetPath = VIEW_TO_PATH[view];
+    if (
+      targetPath &&
+      typeof window !== 'undefined' &&
+      window.location.pathname !== targetPath &&
+      !(view === 'home' && window.location.pathname === '/transactions')
+    ) {
+      window.history.replaceState(null, '', targetPath);
+    }
+  }, []);
 
   const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
     const id = Date.now();
@@ -193,10 +231,12 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
         if (res.status === 401) {
           // Persistent 401 even after forced token refresh -> sign out cleanly so no stale session lingers
           await logOut();
+          await clearServerSessionCookie();
           setState(createEmptyCloudState());
           setCloudReady(false);
           setAuthUser(null);
           showToast('Sesi login telah berakhir. Silakan masuk kembali dengan Google.', 'info');
+          router.replace('/login');
           return;
         }
         if (!res.ok) {
@@ -206,9 +246,17 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
         const json = (await res.json()) as { data: KaitoFinState };
         setState((prev) => {
           const keepWorkspace = json.data.workspaces.some((w) => w.id === prev.activeWorkspaceId);
+          const bizWs =
+            initialView === 'business-dashboard'
+              ? json.data.workspaces.find((w) => w.type === 'business')
+              : undefined;
           return {
             ...json.data,
-            activeWorkspaceId: keepWorkspace ? prev.activeWorkspaceId : json.data.activeWorkspaceId,
+            activeWorkspaceId: bizWs
+              ? bizWs.id
+              : keepWorkspace
+                ? prev.activeWorkspaceId
+                : json.data.activeWorkspaceId,
           };
         });
         setCloudReady(true);
@@ -222,7 +270,7 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
         setSyncing(false);
       }
     },
-    [showToast]
+    [initialView, router, showToast]
   );
 
   // Subscribe to Firebase Auth state — never request /api/v1/bootstrap until auth session is settled
@@ -232,11 +280,12 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       setAuthUser(user);
       if (user) {
+        await syncServerSessionCookie(user).catch(() => false);
         await loadCloudState(user);
       } else {
         setState(createEmptyCloudState());
         setCloudReady(false);
-        setActiveView('home');
+        setActiveViewState(initialView);
       }
       if (active) {
         setAuthLoading(false);
@@ -246,7 +295,7 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsub();
     };
-  }, [loadCloudState]);
+  }, [initialView, loadCloudState]);
 
   const activeWorkspace = useMemo(
     () => state.workspaces.find((w) => w.id === state.activeWorkspaceId) || state.workspaces[0],
@@ -292,12 +341,13 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
         setActiveView('business-dashboard');
       }
     },
-    [state.workspaces, isProActive]
+    [state.workspaces, isProActive, setActiveView]
   );
 
   const handleGoogleSignIn = useCallback(async () => {
     try {
-      await signInWithGoogle();
+      const cred = await signInWithGoogle();
+      await syncServerSessionCookie(cred.user);
       showToast('Berhasil masuk dengan akun Google.');
     } catch (error) {
       console.error('Google Sign-in error:', error);
@@ -308,15 +358,18 @@ export function KaitoFinProvider({ children }: { children: React.ReactNode }) {
   const handleSignOut = useCallback(async () => {
     try {
       await logOut();
+      await clearServerSessionCookie();
       setState(createEmptyCloudState());
       setCloudReady(false);
-      setActiveView('home');
+      setActiveViewState('home');
       showToast('Berhasil keluar dari akun.', 'info');
+      router.replace('/login');
+      router.refresh();
     } catch (error) {
       console.error('Sign out error:', error);
       showToast('Gagal keluar dari akun.', 'error');
     }
-  }, [showToast]);
+  }, [router, showToast]);
 
   const syncCloud = useCallback(
     async (action: string, payload: Record<string, unknown>, workspaceId?: string) => {
